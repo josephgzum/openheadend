@@ -177,6 +177,15 @@ def create_multiplex_from_scan(
     mux.multicast_enabled = payload.multicast_enabled
     mux.autoconf_ip4 = payload.autoconf_ip4
     mux.autoconf_multicast_port = payload.autoconf_multicast_port
+    mux.dvr_thread = False
+    mux.dvr_buffer_size = 4096
+    mux.ring_buffer_default_size = 524288
+    mux.timeout_no_diff = 60
+    mux.sap = False
+    mux.rewrite_pat = True
+    mux.rewrite_pmt = True
+    mux.rewrite_sdt = True
+    mux.filter_transport_error = False
     mux.raw_override = False
     mux.config_path = str(get_config_path(instance_name))
     mux.enabled = True

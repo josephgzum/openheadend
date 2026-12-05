@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Generator
 
 import bcrypt
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
@@ -56,11 +56,29 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def _run_sqlite_migrations() -> None:
+    """Add new columns to existing SQLite databases without losing operator data."""
+    if not settings.DATABASE_URL.startswith("sqlite"):
+        return
+    migrations = [
+        ("multiplexes", "dvr_buffer_size", "INTEGER NOT NULL DEFAULT 4096"),
+        ("multiplexes", "timeout_no_diff", "INTEGER NOT NULL DEFAULT 60"),
+        ("multiplexes", "sap", "BOOLEAN NOT NULL DEFAULT 0"),
+    ]
+    with engine.begin() as conn:
+        for table, column, col_def in migrations:
+            rows = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            existing_cols = {row[1] for row in rows}
+            if existing_cols and column not in existing_cols:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}"))
+
+
 def init_db() -> None:
-    """Create tables and ensure default administrator user exists."""
+    """Create tables, run idempotent schema migrations, and ensure default admin user exists."""
     from app import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    _run_sqlite_migrations()
 
     db = SessionLocal()
     try:

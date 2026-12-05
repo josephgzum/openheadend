@@ -42,13 +42,16 @@ const EMPTY_FORM = {
   multicast_auto_join: false,
   multicast_ttl: 2,
   multicast_iface4: '',
-  dvr_thread: true,
+  dvr_thread: false,
+  dvr_buffer_size: 4096,
   dvr_thread_buffer_size: 5000,
-  ring_buffer_default_size: 16384,
+  ring_buffer_default_size: 524288,
+  timeout_no_diff: 60,
+  sap: false,
   rewrite_pat: true,
   rewrite_pmt: true,
   rewrite_sdt: true,
-  filter_transport_error: true,
+  filter_transport_error: false,
   sort_eit: false,
   extra_directives: '',
   raw_override: false,
@@ -56,6 +59,36 @@ const EMPTY_FORM = {
   enabled: true,
   apply_and_restart: true,
 };
+
+function ToggleSwitch({ checked, onChange, label, color = 'emerald' }) {
+  const activeBg = color === 'cyan' ? 'bg-cyan-500' : 'bg-emerald-500';
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="inline-flex items-center gap-2 focus:outline-none"
+    >
+      <span
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+          checked ? activeBg : 'bg-slate-700'
+        }`}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+            checked ? 'translate-x-[18px]' : 'translate-x-1'
+          }`}
+        />
+      </span>
+      {label && (
+        <span className={`font-mono text-[11px] font-semibold ${checked ? 'text-slate-100' : 'text-slate-500'}`}>
+          {label}
+        </span>
+      )}
+    </button>
+  );
+}
 
 function parseSidsText(text) {
   return String(text || '')
@@ -119,8 +152,11 @@ export default function MultiplexesView({ onNotify }) {
     multicast_ttl: Number(f.multicast_ttl),
     multicast_iface4: f.multicast_iface4,
     dvr_thread: Boolean(f.dvr_thread),
-    dvr_thread_buffer_size: Number(f.dvr_thread_buffer_size),
-    ring_buffer_default_size: Number(f.ring_buffer_default_size),
+    dvr_buffer_size: Number(f.dvr_buffer_size || 4096),
+    dvr_thread_buffer_size: Number(f.dvr_thread_buffer_size || 5000),
+    ring_buffer_default_size: Number(f.ring_buffer_default_size || 524288),
+    timeout_no_diff: Number(f.timeout_no_diff || 60),
+    sap: Boolean(f.sap),
     rewrite_pat: Boolean(f.rewrite_pat),
     rewrite_pmt: Boolean(f.rewrite_pmt),
     rewrite_sdt: Boolean(f.rewrite_sdt),
@@ -610,46 +646,55 @@ export default function MultiplexesView({ onNotify }) {
                     )}
                   </div>
 
-                  {/* Section 2: Channel Selection & Outputs */}
+                  {/* Section 2: Independent Output Protocol Switches */}
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    {/* HTTP Unicast */}
+                    {/* Switch 1: HTTP Unicast (ON by default) */}
                     <div className="space-y-3 rounded-lg border border-[#1f2a3d] bg-[#0d1320] p-3.5">
-                      <div className="flex items-center justify-between">
-                        <h4 className="font-mono text-[11px] font-bold uppercase text-emerald-400">
-                          2. Salida HTTP Unicast & API
-                        </h4>
-                        <label className="flex items-center gap-1.5 text-slate-300">
-                          <input
-                            type="checkbox"
-                            checked={form.unicast}
-                            onChange={(e) => setForm({ ...form, unicast: e.target.checked })}
-                          />
-                          unicast=1
-                        </label>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="flex items-center justify-between border-b border-[#1a2436] pb-2.5">
                         <div>
-                          <label className="mb-1 block text-[11px] text-slate-400">Bind IP (ip_http)</label>
-                          <input
-                            type="text"
-                            value={form.ip_http}
-                            onChange={(e) => setForm({ ...form, ip_http: e.target.value })}
-                            className="noc-input font-mono"
-                            disabled={!form.unicast}
-                          />
+                          <h4 className="font-mono text-[11px] font-bold uppercase text-emerald-400">
+                            2. Salida HTTP Unicast
+                          </h4>
+                          <p className="text-[10px] text-slate-500">
+                            Streaming HTTP (/bysid) y API de monitoreo
+                          </p>
                         </div>
-                        <div>
-                          <label className="mb-1 block text-[11px] text-slate-400">Puerto (port_http)</label>
-                          <input
-                            type="number"
-                            value={form.port_http}
-                            onChange={(e) => setForm({ ...form, port_http: e.target.value })}
-                            className="noc-input font-mono"
-                            disabled={!form.unicast}
-                          />
-                        </div>
+                        <ToggleSwitch
+                          checked={Boolean(form.unicast)}
+                          onChange={(val) => setForm({ ...form, unicast: val })}
+                          label={form.unicast ? 'ON' : 'OFF'}
+                          color="emerald"
+                        />
                       </div>
-                      <div>
+
+                      {form.unicast ? (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="mb-1 block text-[11px] text-slate-400">Bind IP (ip_http)</label>
+                            <input
+                              type="text"
+                              value={form.ip_http}
+                              onChange={(e) => setForm({ ...form, ip_http: e.target.value })}
+                              className="noc-input font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] text-slate-400">Puerto (port_http)</label>
+                            <input
+                              type="number"
+                              value={form.port_http}
+                              onChange={(e) => setForm({ ...form, port_http: e.target.value })}
+                              className="noc-input font-mono"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded border border-slate-800 bg-[#080c14] px-3 py-2 font-mono text-[11px] text-slate-500">
+                          Salida HTTP desactivada (<code className="text-slate-400">unicast=0</code>).
+                        </div>
+                      )}
+
+                      <div className="pt-1">
                         <label className="mb-1 block text-[11px] text-slate-400">
                           Autoconfiguración / Filtro de SIDs
                         </label>
@@ -673,100 +718,123 @@ export default function MultiplexesView({ onNotify }) {
                       </div>
                     </div>
 
-                    {/* UDP Push / Multicast */}
+                    {/* Switch 2: UDP / Multicast (OFF by default) */}
                     <div className="space-y-3 rounded-lg border border-[#1f2a3d] bg-[#0d1320] p-3.5">
-                      <div className="flex items-center justify-between">
-                        <h4 className="font-mono text-[11px] font-bold uppercase text-cyan-400">
-                          3. Salida UDP Push / Multicast (XUI / Flussonic)
-                        </h4>
-                        <label className="flex items-center gap-1.5 text-slate-300">
-                          <input
-                            type="checkbox"
-                            checked={form.multicast_enabled}
-                            onChange={(e) => setForm({ ...form, multicast_enabled: e.target.checked })}
-                          />
-                          Habilitar
-                        </label>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="flex items-center justify-between border-b border-[#1a2436] pb-2.5">
                         <div>
-                          <label className="mb-1 block text-[11px] text-slate-400">autoconf_ip4</label>
-                          <input
-                            type="text"
-                            value={form.autoconf_ip4}
-                            onChange={(e) => setForm({ ...form, autoconf_ip4: e.target.value })}
-                            className="noc-input font-mono"
-                            disabled={!form.multicast_enabled}
-                          />
+                          <h4 className="font-mono text-[11px] font-bold uppercase text-cyan-400">
+                            3. Salida UDP / Multicast
+                          </h4>
+                          <p className="text-[10px] text-slate-500">
+                            UDP Push para XUI / Xtream UI / Flussonic
+                          </p>
                         </div>
-                        <div>
-                          <label className="mb-1 block text-[11px] text-slate-400">
-                            autoconf_multicast_port
-                          </label>
-                          <input
-                            type="text"
-                            value={form.autoconf_multicast_port}
-                            onChange={(e) =>
-                              setForm({ ...form, autoconf_multicast_port: e.target.value })
-                            }
-                            className="noc-input font-mono"
-                            disabled={!form.multicast_enabled}
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-[11px] text-slate-400">multicast_ttl</label>
-                          <input
-                            type="number"
-                            value={form.multicast_ttl}
-                            onChange={(e) => setForm({ ...form, multicast_ttl: e.target.value })}
-                            className="noc-input font-mono"
-                            disabled={!form.multicast_enabled}
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-[11px] text-slate-400">
-                            Interfaz (opcional)
-                          </label>
-                          <input
-                            type="text"
-                            value={form.multicast_iface4}
-                            onChange={(e) => setForm({ ...form, multicast_iface4: e.target.value })}
-                            placeholder="eth0 / ens18"
-                            className="noc-input font-mono"
-                            disabled={!form.multicast_enabled}
-                          />
-                        </div>
-                      </div>
-                      <label className="flex items-center gap-2 text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={form.multicast_auto_join}
-                          onChange={(e) =>
-                            setForm({ ...form, multicast_auto_join: e.target.checked })
-                          }
-                          disabled={!form.multicast_enabled}
+                        <ToggleSwitch
+                          checked={Boolean(form.multicast_enabled)}
+                          onChange={(val) => setForm({ ...form, multicast_enabled: val })}
+                          label={form.multicast_enabled ? 'ON' : 'OFF'}
+                          color="cyan"
                         />
-                        multicast_auto_join (recomendado OFF = 0 para UDP Push a XUI/Flussonic)
-                      </label>
+                      </div>
+
+                      {form.multicast_enabled ? (
+                        <>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="mb-1 block text-[11px] text-slate-400">
+                                IP Destino (autoconf_ip4)
+                              </label>
+                              <input
+                                type="text"
+                                value={form.autoconf_ip4}
+                                onChange={(e) => setForm({ ...form, autoconf_ip4: e.target.value })}
+                                className="noc-input font-mono"
+                                placeholder="239.100.%card.%number"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] text-slate-400">
+                                Puerto Base (autoconf_multicast_port)
+                              </label>
+                              <input
+                                type="text"
+                                value={form.autoconf_multicast_port}
+                                onChange={(e) =>
+                                  setForm({ ...form, autoconf_multicast_port: e.target.value })
+                                }
+                                className="noc-input font-mono"
+                                placeholder="10000+%number"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] text-slate-400">
+                                TTL (multicast_ttl)
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={255}
+                                value={form.multicast_ttl}
+                                onChange={(e) => setForm({ ...form, multicast_ttl: e.target.value })}
+                                className="noc-input font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] text-slate-400">
+                                Interfaz (opcional)
+                              </label>
+                              <input
+                                type="text"
+                                value={form.multicast_iface4}
+                                onChange={(e) =>
+                                  setForm({ ...form, multicast_iface4: e.target.value })
+                                }
+                                placeholder="eth0 / ens18"
+                                className="noc-input font-mono"
+                              />
+                            </div>
+                          </div>
+                          <label className="flex items-center gap-2 text-slate-300">
+                            <input
+                              type="checkbox"
+                              checked={form.multicast_auto_join}
+                              onChange={(e) =>
+                                setForm({ ...form, multicast_auto_join: e.target.checked })
+                              }
+                            />
+                            multicast_auto_join (recomendado OFF = 0 para UDP Push)
+                          </label>
+                        </>
+                      ) : (
+                        <div className="rounded border border-slate-800 bg-[#080c14] px-3 py-3 font-mono text-[11px] leading-relaxed text-slate-500">
+                          Multicast y anuncios SAP desactivados por defecto:
+                          <div className="mt-1 text-slate-400">
+                            multicast_ipv4=0 • multicast_ipv6=0 • sap=0
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* Section 4: Performance & DVB Tables */}
+                  {/* Section 4: Performance & DVB Tables (TBS6508 Stable Profile) */}
                   <div className="rounded-lg border border-[#1f2a3d] bg-[#0d1320] p-3.5">
-                    <h4 className="mb-2.5 font-mono text-[11px] font-bold uppercase text-amber-400">
-                      4. Rendimiento y Reescritura de Tablas DVB
-                    </h4>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-mono text-[11px] font-bold uppercase text-amber-400">
+                        4. Estabilidad TBS6508, Buffers y Tablas DVB
+                      </h4>
+                      <span className="rounded bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                        Perfil 24/7: dvr_thread=0 • timeout_no_diff=60s
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                       <div>
                         <label className="mb-1 block text-[11px] text-slate-400">
-                          dvr_thread_buffer_size
+                          dvr_buffer_size
                         </label>
                         <input
                           type="number"
-                          value={form.dvr_thread_buffer_size}
-                          onChange={(e) =>
-                            setForm({ ...form, dvr_thread_buffer_size: e.target.value })
-                          }
+                          value={form.dvr_buffer_size}
+                          onChange={(e) => setForm({ ...form, dvr_buffer_size: e.target.value })}
                           className="noc-input font-mono"
                         />
                       </div>
@@ -785,6 +853,19 @@ export default function MultiplexesView({ onNotify }) {
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] text-slate-400">
+                          timeout_no_diff (seg)
+                        </label>
+                        <input
+                          type="number"
+                          min={10}
+                          max={600}
+                          value={form.timeout_no_diff}
+                          onChange={(e) => setForm({ ...form, timeout_no_diff: e.target.value })}
+                          className="noc-input font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] text-slate-400">
                           Directivas Extra (opcional)
                         </label>
                         <input
@@ -797,14 +878,31 @@ export default function MultiplexesView({ onNotify }) {
                       </div>
                     </div>
 
+                    {form.dvr_thread && (
+                      <div className="mt-3 max-w-xs">
+                        <label className="mb-1 block text-[11px] text-amber-300">
+                          dvr_thread_buffer_size (solo si dvr_thread=1)
+                        </label>
+                        <input
+                          type="number"
+                          value={form.dvr_thread_buffer_size}
+                          onChange={(e) =>
+                            setForm({ ...form, dvr_thread_buffer_size: e.target.value })
+                          }
+                          className="noc-input font-mono"
+                        />
+                      </div>
+                    )}
+
                     <div className="mt-3 flex flex-wrap gap-4 text-slate-300">
                       {[
-                        ['dvr_thread', 'dvr_thread=1'],
+                        ['dvr_thread', 'dvr_thread (OFF recomendado TBS6508)'],
                         ['rewrite_pat', 'rewrite_pat=1'],
                         ['rewrite_pmt', 'rewrite_pmt=1'],
                         ['rewrite_sdt', 'rewrite_sdt=1'],
-                        ['filter_transport_error', 'filter_transport_error=1'],
-                        ['sort_eit', 'sort_eit=1'],
+                        ['filter_transport_error', 'filter_transport_error'],
+                        ['sap', 'sap (anuncios SAP)'],
+                        ['sort_eit', 'sort_eit'],
                       ].map(([key, label]) => (
                         <label key={key} className="flex items-center gap-1.5 font-mono text-[11px]">
                           <input

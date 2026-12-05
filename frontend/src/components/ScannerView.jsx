@@ -757,7 +757,7 @@ export default function ScannerView({ onNotify, onNavigate }) {
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 pt-1">
+              <div className="flex flex-wrap items-center gap-4 pt-1">
                 <label className="flex items-center gap-2 text-slate-300">
                   <input
                     type="checkbox"
@@ -765,7 +765,7 @@ export default function ScannerView({ onNotify, onNavigate }) {
                     onChange={(e) => setMuxModal({ ...muxModal, multicast_enabled: e.target.checked })}
                     className="rounded border-slate-600 bg-slate-900 text-blue-500"
                   />
-                  Habilitar salida UDP / Multicast
+                  Habilitar salida UDP / Multicast (apagado por defecto)
                 </label>
                 <label className="flex items-center gap-2 text-slate-300">
                   <input
@@ -777,6 +777,35 @@ export default function ScannerView({ onNotify, onNavigate }) {
                   Aplicar e iniciar servicio
                 </label>
               </div>
+
+              {muxModal.multicast_enabled && (
+                <div className="grid grid-cols-2 gap-2.5 rounded-md border border-[#24324a] bg-[#0b101b] p-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">
+                      IP Destino (autoconf_ip4)
+                    </label>
+                    <input
+                      type="text"
+                      value={muxModal.autoconf_ip4}
+                      onChange={(e) => setMuxModal({ ...muxModal, autoconf_ip4: e.target.value })}
+                      className="noc-input font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">
+                      Puerto Base (autoconf_multicast_port)
+                    </label>
+                    <input
+                      type="text"
+                      value={muxModal.autoconf_multicast_port}
+                      onChange={(e) =>
+                        setMuxModal({ ...muxModal, autoconf_multicast_port: e.target.value })
+                      }
+                      className="noc-input font-mono"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 border-t border-[#1f2a3d] px-4 py-3">

@@ -84,13 +84,16 @@ def generate_mumudvb_config(mux: Any) -> str:
     multicast_ttl = int(_get(mux, "multicast_ttl", 2))
     multicast_iface4 = str(_get(mux, "multicast_iface4", "") or "").strip()
 
-    dvr_thread = bool(_get(mux, "dvr_thread", True))
-    dvr_thread_buffer_size = int(_get(mux, "dvr_thread_buffer_size", 5000))
-    ring_buffer_default_size = int(_get(mux, "ring_buffer_default_size", 16384))
+    dvr_thread = bool(_get(mux, "dvr_thread", False))
+    dvr_buffer_size = int(_get(mux, "dvr_buffer_size", 4096) or 4096)
+    dvr_thread_buffer_size = int(_get(mux, "dvr_thread_buffer_size", 5000) or 5000)
+    ring_buffer_default_size = int(_get(mux, "ring_buffer_default_size", 524288) or 524288)
+    timeout_no_diff = int(_get(mux, "timeout_no_diff", 60) or 60)
+    sap = bool(_get(mux, "sap", False))
     rewrite_pat = bool(_get(mux, "rewrite_pat", True))
     rewrite_pmt = bool(_get(mux, "rewrite_pmt", True))
     rewrite_sdt = bool(_get(mux, "rewrite_sdt", True))
-    filter_transport_error = bool(_get(mux, "filter_transport_error", True))
+    filter_transport_error = bool(_get(mux, "filter_transport_error", False))
     sort_eit = bool(_get(mux, "sort_eit", False))
     extra_directives = str(_get(mux, "extra_directives", "") or "").strip()
 
@@ -152,20 +155,26 @@ def generate_mumudvb_config(mux: Any) -> str:
         if coderate:
             lines.append(f"coderate={coderate}")
 
-    # Performance & DVB table rewriting
+    # Performance & DVB table rewriting (TBS6508 24/7 stability profile)
     lines.extend(
         [
             "",
-            "# --- Performance & Transport Stream Integrity ---",
+            "# --- Performance & Transport Stream Integrity (TBS6508 Stable Profile) ---",
             f"dvr_thread={1 if dvr_thread else 0}",
-            f"dvr_thread_buffer_size={dvr_thread_buffer_size}",
+            f"dvr_buffer_size={dvr_buffer_size}",
+        ]
+    )
+    if dvr_thread:
+        lines.append(f"dvr_thread_buffer_size={dvr_thread_buffer_size}")
+    lines.extend(
+        [
             f"ring_buffer_default_size={ring_buffer_default_size}",
+            f"timeout_no_diff={timeout_no_diff}",
             f"rewrite_pat={1 if rewrite_pat else 0}",
             f"rewrite_pmt={1 if rewrite_pmt else 0}",
             f"rewrite_sdt={1 if rewrite_sdt else 0}",
             f"filter_transport_error={1 if filter_transport_error else 0}",
             f"sort_eit={1 if sort_eit else 0}",
-            "timeout_no_diff=60",
             "check_status=1",
         ]
     )
@@ -182,14 +191,14 @@ def generate_mumudvb_config(mux: Any) -> str:
         lines.append(f"ip_http={ip_http}")
         lines.append(f"port_http={port_http}")
 
-    # Multicast / UDP Push
-    lines.extend(["", "# --- UDP Push / Multicast Output ---"])
+    # Multicast / UDP Push & SAP
+    lines.extend(["", "# --- UDP Push / Multicast Output & SAP ---"])
     if multicast_enabled:
         lines.extend(
             [
-                "multicast=1",
                 "multicast_ipv4=1",
                 "multicast_ipv6=0",
+                f"sap={1 if sap else 0}",
                 f"multicast_auto_join={1 if multicast_auto_join else 0}",
                 f"multicast_ttl={multicast_ttl}",
             ]
@@ -199,9 +208,9 @@ def generate_mumudvb_config(mux: Any) -> str:
     else:
         lines.extend(
             [
-                "multicast=0",
                 "multicast_ipv4=0",
                 "multicast_ipv6=0",
+                f"sap={1 if sap else 0}",
             ]
         )
 
@@ -388,13 +397,16 @@ def parse_mumudvb_config(content: str, instance_name: str) -> Dict[str, Any]:
         "multicast_auto_join": _parse_bool(kv.get("multicast_auto_join", "0"), False),
         "multicast_ttl": _parse_int(kv.get("multicast_ttl", "2"), 2) or 2,
         "multicast_iface4": kv.get("multicast_iface4", ""),
-        "dvr_thread": _parse_bool(kv.get("dvr_thread", "1"), True),
+        "dvr_thread": _parse_bool(kv.get("dvr_thread", "0"), False),
+        "dvr_buffer_size": _parse_int(kv.get("dvr_buffer_size", "4096"), 4096) or 4096,
         "dvr_thread_buffer_size": _parse_int(kv.get("dvr_thread_buffer_size", "5000"), 5000) or 5000,
-        "ring_buffer_default_size": _parse_int(kv.get("ring_buffer_default_size", "16384"), 16384) or 16384,
+        "ring_buffer_default_size": _parse_int(kv.get("ring_buffer_default_size", "524288"), 524288) or 524288,
+        "timeout_no_diff": _parse_int(kv.get("timeout_no_diff", "60"), 60) or 60,
+        "sap": _parse_bool(kv.get("sap", "0"), False),
         "rewrite_pat": _parse_bool(kv.get("rewrite_pat", "1"), True),
         "rewrite_pmt": _parse_bool(kv.get("rewrite_pmt", "1"), True),
         "rewrite_sdt": _parse_bool(kv.get("rewrite_sdt", "1"), True),
-        "filter_transport_error": _parse_bool(kv.get("filter_transport_error", "1"), True),
+        "filter_transport_error": _parse_bool(kv.get("filter_transport_error", "0"), False),
         "sort_eit": _parse_bool(kv.get("sort_eit", "0"), False),
         "raw_override": True,
         "raw_config": content,

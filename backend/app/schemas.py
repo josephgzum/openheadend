@@ -116,13 +116,16 @@ class MultiplexBase(BaseModel):
     multicast_ttl: int = Field(default=2, ge=1, le=255)
     multicast_iface4: str = Field(default="")
 
-    dvr_thread: bool = True
+    dvr_thread: bool = False
+    dvr_buffer_size: int = Field(default=4096, ge=256, le=65536)
     dvr_thread_buffer_size: int = Field(default=5000, ge=100, le=200000)
-    ring_buffer_default_size: int = Field(default=16384, ge=512, le=524288)
+    ring_buffer_default_size: int = Field(default=524288, ge=512, le=4194304)
+    timeout_no_diff: int = Field(default=60, ge=10, le=600)
+    sap: bool = False
     rewrite_pat: bool = True
     rewrite_pmt: bool = True
     rewrite_sdt: bool = True
-    filter_transport_error: bool = True
+    filter_transport_error: bool = False
     sort_eit: bool = False
     extra_directives: str = Field(default="")
     raw_override: bool = False
@@ -268,6 +271,8 @@ class LiveStreamOut(BaseModel):
     bitrate_kbps: float = 0.0
     cc_errors: int = 0
     clients_count: int = 0
+    unicast_enabled: bool = True
+    multicast_enabled: bool = False
     http_url: str = ""
     proxy_url: str = ""
     udp_url: str = ""

@@ -11,6 +11,64 @@ from app.config import settings
 INSTANCE_RE = re.compile(r"^[a-zA-Z0-9_-]{1,48}$")
 ALLOWED_ACTIONS = {"start", "stop", "restart", "enable", "disable", "reload"}
 
+MUMUDVB_UNIT_PATH = "/etc/systemd/system/mumudvb@.service"
+MUMUDVB_UNIT_TEMPLATE = """[Unit]
+Description=MuMuDVB 2.1.0 DVB Streaming Instance (%i)
+After=network-online.target systemd-udev-settle.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+RuntimeDirectory=mumudvb
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/bin/mumudvb -d -v -c /etc/mumudvb/configs/%i.conf
+Restart=always
+RestartSec=3
+Nice=-5
+LimitNOFILE=65536
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mumudvb-%i
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def render_mumudvb_service_unit() -> str:
+    """Return canonical mumudvb@.service content with persistent RuntimeDirectory=mumudvb."""
+    return MUMUDVB_UNIT_TEMPLATE
+
+
+def ensure_mumudvb_runtime_directory_in_unit(unit_content: str) -> str:
+    """Ensure RuntimeDirectory=mumudvb and RuntimeDirectoryPreserve=yes exist inside [Service]."""
+    has_rd = re.search(r"^\s*RuntimeDirectory\s*=\s*mumudvb\b", unit_content, re.MULTILINE) is not None
+    has_preserve = (
+        re.search(r"^\s*RuntimeDirectoryPreserve\s*=\s*yes\b", unit_content, re.MULTILINE) is not None
+    )
+    if has_rd and has_preserve:
+        return unit_content
+
+    inject_lines: List[str] = []
+    if not has_rd:
+        inject_lines.append("RuntimeDirectory=mumudvb")
+        inject_lines.append("RuntimeDirectoryMode=0755")
+    if not has_preserve:
+        inject_lines.append("RuntimeDirectoryPreserve=yes")
+
+    lines = unit_content.splitlines()
+    out: List[str] = []
+    injected = False
+    for line in lines:
+        out.append(line)
+        if not injected and line.strip() == "[Service]":
+            out.extend(inject_lines)
+            injected = True
+    if not injected:
+        return MUMUDVB_UNIT_TEMPLATE
+    return "\n".join(out).rstrip() + "\n"
+
 
 def validate_instance_name(instance: str) -> str:
     cleaned = instance.strip()

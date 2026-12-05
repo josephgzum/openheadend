@@ -138,12 +138,25 @@ cp "${INSTALL_DIR}/deploy/openheadend-sudoers" /etc/sudoers.d/openheadend
 chmod 0440 /etc/sudoers.d/openheadend
 visudo -cf /etc/sudoers.d/openheadend
 
-# Instalar mumudvb@.service si no existe (no sobrescribir si el operador ya la personalizó)
+# Instalar o actualizar mumudvb@.service garantizando RuntimeDirectory=mumudvb y RuntimeDirectoryPreserve=yes
 if [[ ! -f /etc/systemd/system/mumudvb@.service ]]; then
     cp "${INSTALL_DIR}/deploy/mumudvb@.service" /etc/systemd/system/mumudvb@.service
     echo "       Instalado /etc/systemd/system/mumudvb@.service"
 else
-    echo "       /etc/systemd/system/mumudvb@.service ya existe (conservado)."
+    "${INSTALL_DIR}/backend/venv/bin/python" -c "
+from pathlib import Path
+import sys
+sys.path.insert(0, '${INSTALL_DIR}/backend')
+from app.services.systemd_manager import ensure_mumudvb_runtime_directory_in_unit
+p = Path('/etc/systemd/system/mumudvb@.service')
+orig = p.read_text(encoding='utf-8')
+updated = ensure_mumudvb_runtime_directory_in_unit(orig)
+if updated != orig:
+    p.write_text(updated, encoding='utf-8')
+    print('       Actualizado /etc/systemd/system/mumudvb@.service con RuntimeDirectory=mumudvb y RuntimeDirectoryPreserve=yes')
+else:
+    print('       /etc/systemd/system/mumudvb@.service ya contiene RuntimeDirectory=mumudvb (conservado).')
+"
 fi
 
 cp "${INSTALL_DIR}/deploy/openheadend.service" /etc/systemd/system/openheadend.service

@@ -38,9 +38,10 @@ def build_master_m3u(
         lcn = st.get("lcn") or st.get("number") or ""
 
         url = ""
-        if mode == "udp" and st.get("udp_url"):
-            url = st["udp_url"]
-        elif st.get("http_url"):
+        if mode == "udp":
+            if st.get("multicast_enabled") and st.get("udp_url"):
+                url = st["udp_url"]
+        elif st.get("unicast_enabled", True) and st.get("http_url"):
             # Rewrite IP with the requested server_ip so LAN/WAN clients get the right address
             port_part = st["http_url"].split("://", 1)[1].split("/", 1)[0]
             port = port_part.split(":")[-1] if ":" in port_part else "4240"
@@ -65,11 +66,17 @@ def build_master_m3u(
             for ch in mux.channels:
                 if not ch.enabled:
                     continue
-                if mode == "udp" and ch.udp_ip and ch.udp_port:
-                    url = f"udp://@{ch.udp_ip}:{ch.udp_port}"
+                if mode == "udp":
+                    url = (
+                        f"udp://@{ch.udp_ip}:{ch.udp_port}"
+                        if (mux.multicast_enabled and ch.udp_ip and ch.udp_port)
+                        else ""
+                    )
                 elif mux.unicast:
                     url = f"http://{server_ip}:{mux.port_http}/bysid/{ch.sid}"
                 else:
+                    continue
+                if not url:
                     continue
                 ch_name = _sanitize_m3u_attr(ch.name)
                 tvg_id = f"openheadend-{mux.id}-{ch.sid}"

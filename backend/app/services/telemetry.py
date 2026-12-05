@@ -235,9 +235,10 @@ class TelemetryManager:
 
                     http_url = f"http://{server_ip}:{m['port_http']}/bysid/{sid}" if m["unicast"] else ""
                     proxy_url = f"/api/streams/proxy/{m['id']}/{sid}" if m["unicast"] else ""
-                    udp_ip = ch.get("udp_ip") or ""
-                    udp_port = ch.get("udp_port")
-                    udp_url = f"udp://@{udp_ip}:{udp_port}" if (udp_ip and udp_port) else ""
+                    # Only expose UDP/Multicast URL when multicast output is explicitly enabled on this tuner
+                    udp_ip = (ch.get("udp_ip") or "") if m["multicast_enabled"] else ""
+                    udp_port = ch.get("udp_port") if m["multicast_enabled"] else None
+                    udp_url = f"udp://@{udp_ip}:{udp_port}" if (m["multicast_enabled"] and udp_ip and udp_port) else ""
 
                     stream_obj = LiveStreamOut(
                         id=f"{m['id']}:{sid}",
@@ -260,6 +261,8 @@ class TelemetryManager:
                         bitrate_kbps=round(bitrate, 1),
                         cc_errors=cc_errors,
                         clients_count=int(ch.get("clients_count", 0)) if is_live else 0,
+                        unicast_enabled=bool(m["unicast"]),
+                        multicast_enabled=bool(m["multicast_enabled"]),
                         http_url=http_url,
                         proxy_url=proxy_url,
                         udp_url=udp_url,

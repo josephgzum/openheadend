@@ -73,6 +73,7 @@ from app.services.mumudvb_client import (
 )
 from app.services.mumudvb_config import generate_mumudvb_config, parse_mumudvb_config
 from app.services.scanner import parse_dvbv5_channel_conf, parse_dvbv5_scan_line
+from app.services.systemd_manager import ensure_mumudvb_runtime_directory_in_unit
 
 
 class TestOpenHeadendParsers(unittest.TestCase):
@@ -187,8 +188,9 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertIn("FREQUENCY = 575143000", content)
         self.assertEqual(frequency_to_isdbt_channel(575143000), "CH31")
 
-    def test_generate_mumudvb_config_isdbt_and_dvbs2(self):
-        conf_isdbt = generate_mumudvb_config(
+    def test_generate_mumudvb_config_tbs6508_defaults_and_switches(self):
+        # Default: HTTP Unicast ON, UDP/Multicast OFF, TBS6508 stable 24/7 profile
+        conf_default = generate_mumudvb_config(
             {
                 "name": "Nacionales CH31",
                 "instance_name": "tuner0",
@@ -200,28 +202,53 @@ class TestOpenHeadendParsers(unittest.TestCase):
                 "unicast": True,
                 "ip_http": "0.0.0.0",
                 "port_http": 4240,
-                "multicast_enabled": True,
-                "autoconf_ip4": "239.100.0.%number",
-                "autoconf_multicast_port": "10000+%number",
-                "multicast_auto_join": False,
-                "multicast_ttl": 4,
-                "dvr_thread": True,
-                "dvr_thread_buffer_size": 5000,
-                "ring_buffer_default_size": 16384,
-                "rewrite_pat": True,
-                "rewrite_pmt": True,
-                "rewrite_sdt": True,
-                "filter_transport_error": True,
+                "multicast_enabled": False,
             }
         )
-        self.assertIn("delivery_system=ISDBT", conf_isdbt)
-        self.assertIn("freq=575143", conf_isdbt)
-        self.assertIn("bandwidth=6MHz", conf_isdbt)
-        self.assertIn("port_http=4240", conf_isdbt)
-        self.assertIn("autoconf_multicast_port=10000+%number", conf_isdbt)
-        self.assertIn("multicast_auto_join=0", conf_isdbt)
-        self.assertIn("dvr_thread=1", conf_isdbt)
-        self.assertIn("rewrite_pat=1", conf_isdbt)
+        self.assertIn("delivery_system=ISDBT", conf_default)
+        self.assertIn("freq=575143", conf_default)
+        self.assertIn("bandwidth=6MHz", conf_default)
+        self.assertIn("dvr_thread=0", conf_default)
+        self.assertIn("dvr_buffer_size=4096", conf_default)
+        self.assertIn("ring_buffer_default_size=524288", conf_default)
+        self.assertIn("timeout_no_diff=60", conf_default)
+        self.assertIn("rewrite_pat=1", conf_default)
+        self.assertIn("rewrite_pmt=1", conf_default)
+        self.assertIn("rewrite_sdt=1", conf_default)
+        self.assertIn("filter_transport_error=0", conf_default)
+        self.assertIn("unicast=1", conf_default)
+        self.assertIn("port_http=4240", conf_default)
+        self.assertIn("multicast_ipv4=0", conf_default)
+        self.assertIn("multicast_ipv6=0", conf_default)
+        self.assertIn("sap=0", conf_default)
+        self.assertNotIn("autoconf_ip4=", conf_default)
+
+        # Switch 2 ON (UDP/Multicast enabled), Switch 1 OFF (HTTP disabled)
+        conf_udp = generate_mumudvb_config(
+            {
+                "name": "UDP Push CH31",
+                "instance_name": "tuner1",
+                "card": 1,
+                "tuner": 0,
+                "delivery_system": "ISDBT",
+                "freq": 575143,
+                "unicast": False,
+                "multicast_enabled": True,
+                "autoconf_ip4": "239.100.1.%number",
+                "autoconf_multicast_port": "10000+%number",
+                "multicast_auto_join": False,
+                "multicast_ttl": 2,
+            }
+        )
+        self.assertIn("unicast=0", conf_udp)
+        self.assertNotIn("port_http=", conf_udp)
+        self.assertIn("multicast_ipv4=1", conf_udp)
+        self.assertIn("multicast_ipv6=0", conf_udp)
+        self.assertIn("sap=0", conf_udp)
+        self.assertIn("autoconf_ip4=239.100.1.%number", conf_udp)
+        self.assertIn("autoconf_multicast_port=10000+%number", conf_udp)
+        self.assertIn("multicast_auto_join=0", conf_udp)
+        self.assertIn("multicast_ttl=2", conf_udp)
 
         conf_sat = generate_mumudvb_config(
             {
@@ -248,6 +275,14 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertIn("lnb_lof_standard=5150", conf_sat)
         self.assertIn("sat_number=2", conf_sat)
         self.assertIn("autoconf_sid_list=101 102", conf_sat)
+
+    def test_ensure_mumudvb_runtime_directory_in_unit(self):
+        old_unit = "[Unit]\nDescription=MuMuDVB\n\n[Service]\nType=simple\nExecStart=/usr/local/bin/mumudvb -d -c /etc/mumudvb/configs/%i.conf\n"
+        patched = ensure_mumudvb_runtime_directory_in_unit(old_unit)
+        self.assertIn("RuntimeDirectory=mumudvb", patched)
+        self.assertIn("RuntimeDirectoryPreserve=yes", patched)
+        # Idempotent second pass
+        self.assertEqual(ensure_mumudvb_runtime_directory_in_unit(patched), patched)
 
     def test_parse_dvbv5_scan_line(self):
         e_freq = parse_dvbv5_scan_line("Scanning frequency #18 575143000")

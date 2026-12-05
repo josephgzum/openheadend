@@ -268,32 +268,35 @@ export default function DashboardView({
 
                     <td className="whitespace-nowrap px-3 py-2.5 text-right">
                       <div className="inline-flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => copyUrl(stream.http_url, 'URL HTTP')}
-                          title={stream.http_url || 'HTTP desactivado'}
-                          disabled={!stream.http_url}
-                          className="rounded border border-[#24324a] bg-[#0e1420] px-2 py-1 font-mono text-[10px] text-slate-300 transition hover:border-blue-500/50 hover:text-blue-300 disabled:opacity-35"
-                        >
-                          <Copy className="mr-1 inline h-3 w-3" />
-                          HTTP
-                        </button>
-                        <button
-                          onClick={() => copyUrl(stream.udp_url, 'URL UDP')}
-                          title={stream.udp_url || 'UDP/Multicast desactivado'}
-                          disabled={!stream.udp_url}
-                          className="rounded border border-[#24324a] bg-[#0e1420] px-2 py-1 font-mono text-[10px] text-slate-300 transition hover:border-cyan-500/50 hover:text-cyan-300 disabled:opacity-35"
-                        >
-                          <Copy className="mr-1 inline h-3 w-3" />
-                          UDP
-                        </button>
-                        <button
-                          onClick={() => onPreviewStream(stream)}
-                          title="Previsualizar en reproductor MPEG-TS"
-                          disabled={!stream.http_url}
-                          className="rounded border border-emerald-500/30 bg-emerald-500/10 p-1.5 text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-35"
-                        >
-                          <Play className="h-3.5 w-3.5" />
-                        </button>
+                        {stream.unicast_enabled !== false && stream.http_url && (
+                          <button
+                            onClick={() => copyUrl(stream.http_url, 'URL HTTP')}
+                            title={stream.http_url}
+                            className="rounded border border-[#24324a] bg-[#0e1420] px-2 py-1 font-mono text-[10px] text-slate-300 transition hover:border-blue-500/50 hover:text-blue-300"
+                          >
+                            <Copy className="mr-1 inline h-3 w-3" />
+                            HTTP
+                          </button>
+                        )}
+                        {stream.multicast_enabled && stream.udp_url && (
+                          <button
+                            onClick={() => copyUrl(stream.udp_url, 'URL UDP')}
+                            title={stream.udp_url}
+                            className="rounded border border-[#24324a] bg-[#0e1420] px-2 py-1 font-mono text-[10px] text-cyan-300 transition hover:border-cyan-500/50 hover:text-cyan-200"
+                          >
+                            <Copy className="mr-1 inline h-3 w-3" />
+                            UDP
+                          </button>
+                        )}
+                        {stream.unicast_enabled !== false && stream.http_url && (
+                          <button
+                            onClick={() => onPreviewStream(stream)}
+                            title="Previsualizar en reproductor MPEG-TS"
+                            className="rounded border border-emerald-500/30 bg-emerald-500/10 p-1.5 text-emerald-300 transition hover:bg-emerald-500/25"
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         <button
                           onClick={() => handleRestartTuner(stream)}
                           title={`Reiniciar mumudvb@${stream.instance_name}`}

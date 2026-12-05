@@ -74,8 +74,11 @@ def _serialize_multiplex(mux: Multiplex) -> MultiplexOut:
         multicast_ttl=mux.multicast_ttl,
         multicast_iface4=mux.multicast_iface4,
         dvr_thread=mux.dvr_thread,
+        dvr_buffer_size=getattr(mux, "dvr_buffer_size", 4096) or 4096,
         dvr_thread_buffer_size=mux.dvr_thread_buffer_size,
         ring_buffer_default_size=mux.ring_buffer_default_size,
+        timeout_no_diff=getattr(mux, "timeout_no_diff", 60) or 60,
+        sap=bool(getattr(mux, "sap", False)),
         rewrite_pat=mux.rewrite_pat,
         rewrite_pmt=mux.rewrite_pmt,
         rewrite_sdt=mux.rewrite_sdt,
@@ -123,8 +126,11 @@ def _apply_payload_to_model(mux: Multiplex, payload: MultiplexBase, db: Session)
     mux.multicast_ttl = payload.multicast_ttl
     mux.multicast_iface4 = payload.multicast_iface4
     mux.dvr_thread = payload.dvr_thread
+    mux.dvr_buffer_size = payload.dvr_buffer_size
     mux.dvr_thread_buffer_size = payload.dvr_thread_buffer_size
     mux.ring_buffer_default_size = payload.ring_buffer_default_size
+    mux.timeout_no_diff = payload.timeout_no_diff
+    mux.sap = payload.sap
     mux.rewrite_pat = payload.rewrite_pat
     mux.rewrite_pmt = payload.rewrite_pmt
     mux.rewrite_sdt = payload.rewrite_sdt
@@ -173,8 +179,11 @@ def sync_existing_multiplexes(db: Session) -> int:
             multicast_ttl=parsed["multicast_ttl"],
             multicast_iface4=parsed["multicast_iface4"],
             dvr_thread=parsed["dvr_thread"],
+            dvr_buffer_size=parsed["dvr_buffer_size"],
             dvr_thread_buffer_size=parsed["dvr_thread_buffer_size"],
             ring_buffer_default_size=parsed["ring_buffer_default_size"],
+            timeout_no_diff=parsed["timeout_no_diff"],
+            sap=parsed["sap"],
             rewrite_pat=parsed["rewrite_pat"],
             rewrite_pmt=parsed["rewrite_pmt"],
             rewrite_sdt=parsed["rewrite_sdt"],
