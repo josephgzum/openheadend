@@ -227,6 +227,33 @@ def import_existing_multiplexes(
     }
 
 
+@router.post("/restart-all")
+def restart_all_multiplexes(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Restart all enabled MuMuDVB multiplex services."""
+    rows = db.query(Multiplex).filter(Multiplex.enabled.is_(True)).order_by(Multiplex.card.asc()).all()
+    restarted: List[str] = []
+    errors: List[str] = []
+    for mux in rows:
+        ok, msg = control_service(mux.instance_name, "restart")
+        if ok:
+            restarted.append(mux.instance_name)
+        else:
+            errors.append(f"{mux.instance_name}: {msg}")
+    return {
+        "ok": len(errors) == 0,
+        "restarted": restarted,
+        "errors": errors,
+        "message": (
+            f"Reiniciados {len(restarted)} tuners ({', '.join(restarted)})."
+            if restarted
+            else "No hay múltiplex habilitados para reiniciar."
+        ),
+    }
+
+
 @router.post("/preview-config")
 def preview_config(
     payload: MultiplexBase,

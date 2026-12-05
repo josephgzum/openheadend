@@ -71,6 +71,12 @@ class Settings(BaseSettings):
     MUMUDVB_HTTP_TIMEOUT_SEC: float = 2.0
     BASE_UNICAST_PORT: int = 4240
 
+    # Astra-style automatic tuner Watchdog (auto-restart on sustained 0 kbps or frozen HTTP)
+    WATCHDOG_ENABLED: bool = True
+    WATCHDOG_STALL_SECONDS: float = 35.0
+    WATCHDOG_COOLDOWN_SECONDS: float = 90.0
+    WATCHDOG_STARTUP_GRACE_SECONDS: float = 20.0
+
     # Frontend static bundle directory (built by Vite)
     FRONTEND_DIST_DIR: str = "/opt/openheadend/frontend/dist"
 

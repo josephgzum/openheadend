@@ -8,6 +8,7 @@ import {
   Radio,
   AlertCircle,
   Filter,
+  ShieldCheck,
 } from 'lucide-react';
 import TopStatsBar from './TopStatsBar.jsx';
 import StatusLed from './StatusLed.jsx';
@@ -35,9 +36,11 @@ export default function DashboardView({
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [adapterFilter, setAdapterFilter] = useState('ALL');
   const [restartingMux, setRestartingMux] = useState(null);
+  const [restartingAll, setRestartingAll] = useState(false);
 
   const streams = telemetry?.streams || [];
   const multiplexes = telemetry?.multiplexes || [];
+  const watchdog = telemetry?.watchdog || null;
 
   const adaptersInUse = useMemo(() => {
     const nums = new Set(streams.map((s) => s.adapter_num));
@@ -81,6 +84,18 @@ export default function DashboardView({
       onNotify?.(err.message || 'Error al reiniciar tuner', 'error');
     } finally {
       setRestartingMux(null);
+    }
+  };
+
+  const handleRestartAll = async () => {
+    setRestartingAll(true);
+    try {
+      const res = await api.restartAllMultiplexes();
+      onNotify?.(res.message || 'Tuners reiniciados.', res.ok ? 'success' : 'warn');
+    } catch (err) {
+      onNotify?.(err.message || 'Error reiniciando tuners', 'error');
+    } finally {
+      setRestartingAll(false);
     }
   };
 
@@ -137,7 +152,36 @@ export default function DashboardView({
           )}
         </div>
 
-        <div className="flex items-center gap-2 font-mono text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px] text-slate-400">
+          {watchdog && (
+            <span
+              title={
+                watchdog.recent_events?.[0]
+                  ? `Última recuperación: ${watchdog.recent_events[0].instance_name} — ${watchdog.recent_events[0].reason}`
+                  : `Auto-recuperación activa tras ${watchdog.stall_seconds}s en 0 kbps`
+              }
+              className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-300"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Watchdog {watchdog.enabled ? 'ON' : 'OFF'}
+              {watchdog.restarts_total > 0 && (
+                <span className="ml-1 rounded bg-emerald-500/20 px-1 text-emerald-200">
+                  {watchdog.restarts_total} rec.
+                </span>
+              )}
+            </span>
+          )}
+          {multiplexes.length > 0 && (
+            <button
+              onClick={handleRestartAll}
+              disabled={restartingAll}
+              className="noc-btn-secondary py-1 text-[11px]"
+              title="Reiniciar todos los servicios mumudvb@tuner activos"
+            >
+              <RefreshCw className={`h-3 w-3 ${restartingAll ? 'animate-spin' : ''}`} />
+              Reiniciar Todos
+            </button>
+          )}
           <span>
             Mostrando <strong className="text-slate-100">{filteredStreams.length}</strong> de{' '}
             {streams.length} streams

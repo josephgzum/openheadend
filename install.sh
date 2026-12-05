@@ -160,6 +160,12 @@ else:
 fi
 
 cp "${INSTALL_DIR}/deploy/openheadend.service" /etc/systemd/system/openheadend.service
+
+# Instalar hook systemd-sleep para recuperar TBS6508 / MuMuDVB automáticamente tras suspensión
+mkdir -p /lib/systemd/system-sleep
+cp "${INSTALL_DIR}/deploy/openheadend-dvb-sleep" /lib/systemd/system-sleep/openheadend-dvb
+chmod 0755 /lib/systemd/system-sleep/openheadend-dvb
+
 systemctl daemon-reload
 systemctl enable openheadend.service
 

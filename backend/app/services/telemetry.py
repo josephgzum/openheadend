@@ -1,9 +1,11 @@
 """Real-time telemetry aggregator (system metrics + MuMuDVB 2.1.0 + systemd) with WS broadcast."""
 
 import asyncio
+import logging
 import time
+from collections import deque
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Callable, Deque, Dict, List, Optional, Set, Tuple
 
 import psutil
 
@@ -13,7 +15,107 @@ from app.models import Adapter, Channel, Multiplex
 from app.schemas import LiveStreamOut, SignalMetrics, SystemStatsOut
 from app.services.dvb_hardware import get_primary_server_ip
 from app.services.mumudvb_client import fetch_mumudvb_instance_metrics
-from app.services.systemd_manager import get_service_status
+from app.services.systemd_manager import control_service, get_service_status
+
+logger = logging.getLogger("openheadend.watchdog")
+
+
+class TunerWatchdog:
+    """Astra-style per-tuner watchdog that auto-restarts stalled MuMuDVB instances.
+
+    Triggers `systemctl restart mumudvb@<instance>` when an active HTTP-monitored
+    multiplex stays unreachable or at 0 kbps for `stall_seconds`, respecting a
+    per-instance cooldown to avoid restart loops.
+    """
+
+    def __init__(
+        self,
+        enabled: bool = True,
+        stall_seconds: float = 35.0,
+        cooldown_seconds: float = 90.0,
+        startup_grace_seconds: float = 20.0,
+    ) -> None:
+        self.enabled = enabled
+        self.stall_seconds = stall_seconds
+        self.cooldown_seconds = cooldown_seconds
+        self.startup_grace_seconds = startup_grace_seconds
+        self._started_at = time.monotonic()
+        self._stall_since: Dict[str, float] = {}
+        self._last_restart_at: Dict[str, float] = {}
+        self._restart_counts: Dict[str, int] = {}
+        self._recent_events: Deque[Dict[str, Any]] = deque(maxlen=25)
+        self.restarts_total: int = 0
+
+    def evaluate(
+        self,
+        instance_name: str,
+        service_status: str,
+        unicast_enabled: bool,
+        reachable: bool,
+        total_bitrate_kbps: float,
+        now: Optional[float] = None,
+    ) -> Tuple[bool, float, str]:
+        """Evaluate tuner health. Returns (should_restart, stalled_for_sec, reason)."""
+        ts = now if now is not None else time.monotonic()
+
+        # Ignore stopped/disabled tuners or tuners without HTTP monitoring
+        if not self.enabled or service_status != "active" or not unicast_enabled:
+            self._stall_since.pop(instance_name, None)
+            return False, 0.0, ""
+
+        # Startup grace period
+        if (ts - self._started_at) < self.startup_grace_seconds:
+            return False, 0.0, ""
+
+        # Healthy traffic detected -> reset stall timer
+        if reachable and total_bitrate_kbps > 0.1:
+            self._stall_since.pop(instance_name, None)
+            return False, 0.0, ""
+
+        # Stalled: either MuMuDVB HTTP stopped responding or all channels report 0 kbps
+        since = self._stall_since.setdefault(instance_name, ts)
+        stalled_for = max(0.0, ts - since)
+
+        if stalled_for < self.stall_seconds:
+            return False, round(stalled_for, 1), ""
+
+        last_restart = self._last_restart_at.get(instance_name, 0.0)
+        if last_restart and (ts - last_restart) < self.cooldown_seconds:
+            return False, round(stalled_for, 1), ""
+
+        reason = (
+            f"Sin respuesta HTTP durante {int(stalled_for)}s"
+            if not reachable
+            else f"Flujo congelado en 0 kbps durante {int(stalled_for)}s"
+        )
+        self._last_restart_at[instance_name] = ts
+        self._stall_since.pop(instance_name, None)
+        self._restart_counts[instance_name] = self._restart_counts.get(instance_name, 0) + 1
+        self.restarts_total += 1
+        return True, round(stalled_for, 1), reason
+
+    def record_event(self, instance_name: str, reason: str, ok: bool, detail: str) -> None:
+        self._recent_events.appendleft(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "instance_name": instance_name,
+                "reason": reason,
+                "ok": ok,
+                "detail": detail,
+            }
+        )
+
+    def get_instance_restarts(self, instance_name: str) -> int:
+        return self._restart_counts.get(instance_name, 0)
+
+    def summary(self) -> Dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "stall_seconds": self.stall_seconds,
+            "cooldown_seconds": self.cooldown_seconds,
+            "restarts_total": self.restarts_total,
+            "recent_events": list(self._recent_events),
+        }
 
 
 class TelemetryManager:
@@ -27,6 +129,12 @@ class TelemetryManager:
         self._last_net_io = psutil.net_io_counters()
         self._last_net_ts = time.monotonic()
         self._server_ip = get_primary_server_ip()
+        self.watchdog = TunerWatchdog(
+            enabled=settings.WATCHDOG_ENABLED,
+            stall_seconds=settings.WATCHDOG_STALL_SECONDS,
+            cooldown_seconds=settings.WATCHDOG_COOLDOWN_SECONDS,
+            startup_grace_seconds=settings.WATCHDOG_STARTUP_GRACE_SECONDS,
+        )
         # Prime psutil cpu_percent
         psutil.cpu_percent(interval=None)
 
@@ -269,6 +377,22 @@ class TelemetryManager:
                     )
                     streams.append(stream_obj.model_dump())
 
+                # Evaluate Astra-style Watchdog on active HTTP-monitored multiplexes
+                should_restart, stalled_for, wd_reason = self.watchdog.evaluate(
+                    instance_name=m["instance_name"],
+                    service_status=svc_status,
+                    unicast_enabled=bool(m["unicast"]),
+                    reachable=reachable,
+                    total_bitrate_kbps=mux_bitrate_kbps,
+                )
+                if should_restart:
+                    logger.warning(
+                        "[WATCHDOG] Reiniciando mumudvb@%s: %s",
+                        m["instance_name"],
+                        wd_reason,
+                    )
+                    asyncio.create_task(self._watchdog_restart_instance(m["instance_name"], wd_reason))
+
                 mux_summaries.append(
                     {
                         "id": m["id"],
@@ -285,6 +409,8 @@ class TelemetryManager:
                         "signal": signal.model_dump(),
                         "channels_count": len(effective_channels),
                         "total_bitrate_kbps": round(mux_bitrate_kbps, 1),
+                        "stall_seconds": stalled_for,
+                        "watchdog_restarts": self.watchdog.get_instance_restarts(m["instance_name"]),
                     }
                 )
         finally:
@@ -293,6 +419,7 @@ class TelemetryManager:
         snapshot = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "system": sys_stats.model_dump(),
+            "watchdog": self.watchdog.summary(),
             "summary": {
                 "physical_adapters": adapters_count,
                 "total_multiplexes": len(mux_summaries),
@@ -306,6 +433,14 @@ class TelemetryManager:
         }
         self._latest_snapshot = snapshot
         return snapshot
+
+    async def _watchdog_restart_instance(self, instance_name: str, reason: str) -> None:
+        ok, detail = await asyncio.to_thread(control_service, instance_name, "restart")
+        self.watchdog.record_event(instance_name, reason, ok, detail)
+        if ok:
+            logger.info("[WATCHDOG] Reinicio exitoso de mumudvb@%s", instance_name)
+        else:
+            logger.error("[WATCHDOG] Error reiniciando mumudvb@%s: %s", instance_name, detail)
 
     async def _poll_loop(self) -> None:
         while self._running:

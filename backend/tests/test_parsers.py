@@ -51,6 +51,14 @@ if "pydantic" not in sys.modules:
     fake_pyd.Field = lambda default=None, **_kw: default
     sys.modules["pydantic"] = fake_pyd
 
+if "psutil" not in sys.modules:
+    fake_psutil = types.ModuleType("psutil")
+    fake_psutil.net_io_counters = lambda: types.SimpleNamespace(bytes_sent=0, bytes_recv=0)
+    fake_psutil.cpu_percent = lambda interval=None: 0.0
+    fake_psutil.virtual_memory = lambda: types.SimpleNamespace(percent=0.0, used=0, total=1)
+    fake_psutil.boot_time = lambda: 0.0
+    sys.modules["psutil"] = fake_psutil
+
 if "app.database" not in sys.modules:
     try:
         import sqlalchemy  # noqa: F401
@@ -60,6 +68,9 @@ if "app.database" not in sys.modules:
         fake_db.Base = object
         sys.modules["app.database"] = fake_db
         fake_models = types.ModuleType("app.models")
+        fake_models.Adapter = object
+        fake_models.Channel = object
+        fake_models.Multiplex = object
         fake_models.ScanJob = object
         fake_models.ScanResult = object
         sys.modules["app.models"] = fake_models
@@ -74,6 +85,7 @@ from app.services.mumudvb_client import (
 from app.services.mumudvb_config import generate_mumudvb_config, parse_mumudvb_config
 from app.services.scanner import parse_dvbv5_channel_conf, parse_dvbv5_scan_line
 from app.services.systemd_manager import ensure_mumudvb_runtime_directory_in_unit
+from app.services.telemetry import TunerWatchdog
 
 
 class TestOpenHeadendParsers(unittest.TestCase):
@@ -357,6 +369,43 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertTrue(parsed["unicast"])
         self.assertTrue(parsed["multicast_enabled"])
         self.assertTrue(parsed["raw_override"])
+
+    def test_tuner_watchdog_stall_and_cooldown(self):
+        wd = TunerWatchdog(enabled=True, stall_seconds=35.0, cooldown_seconds=90.0, startup_grace_seconds=10.0)
+        wd._started_at = 100.0
+
+        # During startup grace period -> never restart
+        restart, _, _ = wd.evaluate("tuner0", "active", True, True, 0.0, now=105.0)
+        self.assertFalse(restart)
+
+        # Inactive or unicast=False -> never restart
+        restart, _, _ = wd.evaluate("tuner1", "inactive", True, False, 0.0, now=200.0)
+        self.assertFalse(restart)
+        restart, _, _ = wd.evaluate("tuner2", "active", False, False, 0.0, now=200.0)
+        self.assertFalse(restart)
+
+        # Active tuner enters 0 kbps stall at t=200 -> still below 35s at t=220
+        restart, stalled, _ = wd.evaluate("tuner0", "active", True, True, 0.0, now=200.0)
+        self.assertFalse(restart)
+        restart, stalled, _ = wd.evaluate("tuner0", "active", True, True, 0.0, now=220.0)
+        self.assertFalse(restart)
+        self.assertEqual(stalled, 20.0)
+
+        # At t=236 (36s stalled) -> triggers automatic restart!
+        restart, stalled, reason = wd.evaluate("tuner0", "active", True, True, 0.0, now=236.0)
+        self.assertTrue(restart)
+        self.assertIn("0 kbps", reason)
+        self.assertEqual(wd.restarts_total, 1)
+
+        # Inside 90s cooldown -> must NOT restart again even if stalled 40s
+        wd.evaluate("tuner0", "active", True, True, 0.0, now=240.0)
+        restart, _, _ = wd.evaluate("tuner0", "active", True, True, 0.0, now=285.0)
+        self.assertFalse(restart)
+
+        # Healthy traffic resets stall timer
+        restart, stalled, _ = wd.evaluate("tuner0", "active", True, True, 4500.0, now=290.0)
+        self.assertFalse(restart)
+        self.assertEqual(stalled, 0.0)
 
 
 if __name__ == "__main__":

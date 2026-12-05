@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# OpenHeadend systemd-sleep hook (/lib/systemd/system-sleep/openheadend-dvb)
+# - pre  : stops active mumudvb@*.service units cleanly before S3 suspend
+# - post : reloads tbsecp3 (if present), ensures /run/mumudvb, restarts tuners
+# ==============================================================================
+set -u
+
+STATE_FILE="/run/openheadend-sleep-tuners.list"
+ACTION="${1:-}"
+SLEEP_TYPE="${2:-}"
+
+log() {
+    logger -t openheadend-sleep "$1"
+}
+
+case "${ACTION}" in
+    pre)
+        ACTIVE_UNITS="$(systemctl list-units --type=service --state=active --no-legend 'mumudvb@*.service' | awk '{print $1}')"
+        if [[ -n "${ACTIVE_UNITS}" ]]; then
+            printf '%s\n' "${ACTIVE_UNITS}" > "${STATE_FILE}"
+            log "Suspensión (${SLEEP_TYPE}): deteniendo tuners activos antes de suspender: ${ACTIVE_UNITS//$'\n'/ }"
+            while IFS= read -r unit; do
+                [[ -n "${unit}" ]] && systemctl stop "${unit}" || true
+            done <<< "${ACTIVE_UNITS}"
+        else
+            rm -f "${STATE_FILE}"
+        fi
+        ;;
+    post)
+        log "Reanudación (${SLEEP_TYPE}): esperando estabilización de bus PCIe/red..."
+        sleep 3
+        mkdir -p /run/mumudvb && chmod 0755 /run/mumudvb
+
+        # Recargar driver PCIe TBS (tbsecp3) si está presente para restablecer anillos DMA
+        if lsmod | grep -q '^tbsecp3\b'; then
+            log "Recargando módulo tbsecp3 tras suspensión..."
+            modprobe -r tbsecp3 && sleep 1 && modprobe tbsecp3 && sleep 2 \
+                || log "Aviso: no se pudo recargar tbsecp3 en caliente (se continuará reiniciando MuMuDVB)."
+        fi
+
+        if [[ -f "${STATE_FILE}" ]]; then
+            while IFS= read -r unit; do
+                if [[ -n "${unit}" ]]; then
+                    log "Reiniciando ${unit} tras suspensión..."
+                    systemctl restart "${unit}" || true
+                fi
+            done < "${STATE_FILE}"
+            rm -f "${STATE_FILE}"
+        fi
+        ;;
+esac
+
+exit 0

@@ -139,6 +139,8 @@ export const api = {
   listMultiplexes: () => apiRequest('/api/multiplexes'),
   importExistingMultiplexes: () =>
     apiRequest('/api/multiplexes/import-existing', { method: 'POST' }),
+  restartAllMultiplexes: () =>
+    apiRequest('/api/multiplexes/restart-all', { method: 'POST' }),
   createMultiplex: (payload) =>
     apiRequest('/api/multiplexes', {
       method: 'POST',
