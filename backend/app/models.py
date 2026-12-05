@@ -1,0 +1,201 @@
+"""SQLAlchemy ORM models for OpenHeadend."""
+
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(32), default="admin", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class Adapter(Base):
+    """Physical DVB adapter (/dev/dvb/adapterN)."""
+
+    __tablename__ = "adapters"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    adapter_num: Mapped[int] = mapped_column(Integer, unique=True, index=True, nullable=False)
+    alias: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    hardware_name: Mapped[str] = mapped_column(String(255), default="Unknown DVB Adapter")
+    frontend0_name: Mapped[str] = mapped_column(String(255), default="")
+    frontend1_name: Mapped[str] = mapped_column(String(255), default="")
+    has_frontend1: Mapped[bool] = mapped_column(Boolean, default=False)
+    sat_symlinks_ready: Mapped[bool] = mapped_column(Boolean, default=False)
+    active_frontend: Mapped[int] = mapped_column(Integer, default=0)  # 0 or 1
+    active_standard: Mapped[str] = mapped_column(String(32), default="ISDBT")
+    supported_standards: Mapped[str] = mapped_column(Text, default="[]")  # JSON list
+    service_instance: Mapped[str] = mapped_column(String(64), default="")  # e.g. tuner0
+    enabled_on_boot: Mapped[bool] = mapped_column(Boolean, default=False)
+    present: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    multiplexes: Mapped[list["Multiplex"]] = relationship(
+        "Multiplex", back_populates="adapter", cascade="all, delete-orphan"
+    )
+
+
+class Multiplex(Base):
+    """A MuMuDVB 2.1.0 tuner configuration bound to a physical adapter and frequency."""
+
+    __tablename__ = "multiplexes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    instance_name: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)  # e.g. tuner0
+    adapter_id: Mapped[int | None] = mapped_column(ForeignKey("adapters.id", ondelete="SET NULL"), nullable=True)
+    card: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    tuner: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # frontend 0 or 1
+
+    # Tuning parameters
+    delivery_system: Mapped[str] = mapped_column(String(32), nullable=False, default="ISDBT")
+    freq: Mapped[int] = mapped_column(Integer, nullable=False)  # kHz for terrestrial/cable, MHz for satellite
+    bandwidth: Mapped[str] = mapped_column(String(16), default="6MHz")  # 6MHz, 7MHz, 8MHz, auto
+    pol: Mapped[str] = mapped_column(String(8), default="")  # h, v, l, r (satellite)
+    srate: Mapped[int | None] = mapped_column(Integer, nullable=True)  # kS/s (satellite/cable)
+    modulation: Mapped[str] = mapped_column(String(32), default="")  # QAM64, PSK8, etc.
+    coderate: Mapped[str] = mapped_column(String(16), default="")  # auto, 3/4, etc.
+    lnb_type: Mapped[str] = mapped_column(String(32), default="universal")  # universal, standard, cband
+    lnb_lof1: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    lnb_lof2: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    lnb_slof: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    diseqc_port: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1..4 (sat_number)
+
+    # Channel selection mode
+    autoconfiguration: Mapped[str] = mapped_column(String(16), default="full")  # full | none
+    selected_sids: Mapped[str] = mapped_column(Text, default="[]")  # JSON array of ints or objects
+
+    # HTTP Unicast output
+    unicast: Mapped[bool] = mapped_column(Boolean, default=True)
+    ip_http: Mapped[str] = mapped_column(String(64), default="0.0.0.0")
+    port_http: Mapped[int] = mapped_column(Integer, default=4240)
+
+    # UDP Push / Multicast output (for XUI / Flussonic / IPTV headends)
+    multicast_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    autoconf_ip4: Mapped[str] = mapped_column(String(64), default="239.100.%card.%number")
+    autoconf_multicast_port: Mapped[str] = mapped_column(String(64), default="10000+%number")
+    multicast_auto_join: Mapped[bool] = mapped_column(Boolean, default=False)
+    multicast_ttl: Mapped[int] = mapped_column(Integer, default=2)
+    multicast_iface4: Mapped[str] = mapped_column(String(64), default="")
+
+    # Performance & DVB table rewriting
+    dvr_thread: Mapped[bool] = mapped_column(Boolean, default=True)
+    dvr_thread_buffer_size: Mapped[int] = mapped_column(Integer, default=5000)
+    ring_buffer_default_size: Mapped[int] = mapped_column(Integer, default=16384)
+    rewrite_pat: Mapped[bool] = mapped_column(Boolean, default=True)
+    rewrite_pmt: Mapped[bool] = mapped_column(Boolean, default=True)
+    rewrite_sdt: Mapped[bool] = mapped_column(Boolean, default=True)
+    filter_transport_error: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_eit: Mapped[bool] = mapped_column(Boolean, default=False)
+    extra_directives: Mapped[str] = mapped_column(Text, default="")
+    raw_override: Mapped[bool] = mapped_column(Boolean, default=False)
+    raw_config: Mapped[str] = mapped_column(Text, default="")
+
+    config_path: Mapped[str] = mapped_column(String(255), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    adapter: Mapped["Adapter | None"] = relationship("Adapter", back_populates="multiplexes")
+    channels: Mapped[list["Channel"]] = relationship(
+        "Channel", back_populates="multiplex", cascade="all, delete-orphan"
+    )
+
+
+class Channel(Base):
+    """Persisted DVB service/channel belonging to a Multiplex."""
+
+    __tablename__ = "channels"
+    __table_args__ = (UniqueConstraint("multiplex_id", "sid", name="uq_multiplex_sid"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    multiplex_id: Mapped[int] = mapped_column(ForeignKey("multiplexes.id", ondelete="CASCADE"), nullable=False)
+    sid: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    number: Mapped[int] = mapped_column(Integer, default=0)
+    lcn: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    provider: Mapped[str] = mapped_column(String(128), default="")
+    service_type: Mapped[str] = mapped_column(String(64), default="TV")
+    scrambled: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    udp_ip: Mapped[str] = mapped_column(String(64), default="")
+    udp_port: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    http_path: Mapped[str] = mapped_column(String(128), default="")
+    video_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    audio_pids: Mapped[str] = mapped_column(String(128), default="")
+    last_bitrate_kbps: Mapped[float] = mapped_column(Float, default=0.0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    multiplex: Mapped["Multiplex"] = relationship("Multiplex", back_populates="channels")
+
+
+class ScanJob(Base):
+    """Frequency scan history executed via dvbv5-scan."""
+
+    __tablename__ = "scan_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    adapter_num: Mapped[int] = mapped_column(Integer, nullable=False)
+    frontend_num: Mapped[int] = mapped_column(Integer, default=0)
+    plan_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    delivery_system: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending")  # pending, running, completed, failed, cancelled
+    total_frequencies: Mapped[int] = mapped_column(Integer, default=0)
+    scanned_frequencies: Mapped[int] = mapped_column(Integer, default=0)
+    services_found: Mapped[int] = mapped_column(Integer, default=0)
+    params_json: Mapped[str] = mapped_column(Text, default="{}")
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    results: Mapped[list["ScanResult"]] = relationship(
+        "ScanResult", back_populates="job", cascade="all, delete-orphan"
+    )
+
+
+class ScanResult(Base):
+    """Individual DVB service discovered during a ScanJob."""
+
+    __tablename__ = "scan_results"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("scan_jobs.id", ondelete="CASCADE"), nullable=False)
+    service_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    provider: Mapped[str] = mapped_column(String(128), default="")
+    sid: Mapped[int] = mapped_column(Integer, nullable=False)
+    delivery_system: Mapped[str] = mapped_column(String(32), nullable=False)
+    frequency_hz: Mapped[int] = mapped_column(Integer, nullable=False)
+    bandwidth_hz: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    polarization: Mapped[str] = mapped_column(String(16), default="")
+    symbol_rate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    video_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    audio_pids: Mapped[str] = mapped_column(String(128), default="")
+    scrambled: Mapped[bool] = mapped_column(Boolean, default=False)
+    signal_dbm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cnr_db: Mapped[float | None] = mapped_column(Float, nullable=True)
+    channel_label: Mapped[str] = mapped_column(String(32), default="")  # e.g. CH31
+
+    job: Mapped["ScanJob"] = relationship("ScanJob", back_populates="results")

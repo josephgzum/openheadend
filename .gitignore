@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+backend/venv/
+.venv/
+.pytest_cache/
+
+# Database & local secrets
+*.db
+*.db-shm
+*.db-wal
+.env
+.jwt_secret
+
+# Node / Frontend build
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp

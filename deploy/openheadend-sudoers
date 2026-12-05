@@ -1,0 +1,22 @@
+# OpenHeadend least-privilege sudoers rules for managing MuMuDVB 2.1.0 & TBS symlinks
+Cmnd_Alias OPENHEADEND_SYSTEMCTL = \
+    /bin/systemctl start mumudvb@*.service, \
+    /bin/systemctl stop mumudvb@*.service, \
+    /bin/systemctl restart mumudvb@*.service, \
+    /bin/systemctl enable mumudvb@*.service, \
+    /bin/systemctl disable mumudvb@*.service, \
+    /bin/systemctl reload mumudvb@*.service
+
+Cmnd_Alias OPENHEADEND_DVB_SYMLINKS = \
+    /bin/ln -sf /dev/dvb/adapter*/demux0 /dev/dvb/adapter*/demux1, \
+    /bin/ln -sf /dev/dvb/adapter*/dvr0 /dev/dvb/adapter*/dvr1, \
+    /bin/ln -sf /dev/dvb/adapter*/net0 /dev/dvb/adapter*/net1
+
+Cmnd_Alias OPENHEADEND_FUSER = \
+    /usr/bin/fuser /dev/dvb/adapter*/*
+
+Cmnd_Alias OPENHEADEND_CONFIGS = \
+    /bin/mkdir -p /etc/mumudvb/configs, \
+    /usr/bin/tee /etc/mumudvb/configs/*.conf
+
+openheadend ALL=(root) NOPASSWD: OPENHEADEND_SYSTEMCTL, OPENHEADEND_DVB_SYMLINKS, OPENHEADEND_FUSER, OPENHEADEND_CONFIGS

@@ -1,0 +1,292 @@
+"""Pydantic v2 request and response schemas for OpenHeadend API."""
+
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+# --- Auth ---
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    username: str
+    role: str
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64)
+    password: str = Field(..., min_length=6, max_length=128)
+    role: str = Field(default="operator", pattern="^(admin|operator|viewer)$")
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    role: str
+    is_active: bool
+    created_at: datetime
+
+
+# --- Adapters ---
+
+class AdapterUpdateRequest(BaseModel):
+    alias: Optional[str] = Field(default=None, max_length=128)
+    active_frontend: Optional[int] = Field(default=None, ge=0, le=1)
+    active_standard: Optional[str] = Field(default=None, max_length=32)
+
+
+class AdapterServiceActionRequest(BaseModel):
+    action: str = Field(..., pattern="^(start|stop|restart|enable|disable)$")
+
+
+class AdapterOut(BaseModel):
+    id: int
+    adapter_num: int
+    alias: str
+    hardware_name: str
+    frontend0_name: str
+    frontend1_name: str
+    has_frontend1: bool
+    sat_symlinks_ready: bool
+    active_frontend: int
+    active_standard: str
+    supported_standards: List[str]
+    service_instance: str
+    service_status: str = "inactive"
+    enabled_on_boot: bool = False
+    present: bool = True
+    busy: bool = False
+    busy_pids: List[int] = Field(default_factory=list)
+    multiplex_id: Optional[int] = None
+    multiplex_name: Optional[str] = None
+
+
+# --- Multiplexes ---
+
+class SelectedSidItem(BaseModel):
+    sid: int
+    name: Optional[str] = None
+    udp_ip: Optional[str] = None
+    udp_port: Optional[int] = None
+
+
+class MultiplexBase(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    instance_name: Optional[str] = Field(default=None, max_length=64)
+    card: int = Field(..., ge=0, le=63)
+    tuner: int = Field(default=0, ge=0, le=1)
+    delivery_system: str = Field(default="ISDBT")
+    freq: int = Field(..., gt=0)
+    bandwidth: str = Field(default="6MHz")
+    pol: str = Field(default="")
+    srate: Optional[int] = Field(default=None)
+    modulation: str = Field(default="")
+    coderate: str = Field(default="")
+    lnb_type: str = Field(default="universal")
+    lnb_lof1: Optional[int] = Field(default=None)
+    lnb_lof2: Optional[int] = Field(default=None)
+    lnb_slof: Optional[int] = Field(default=None)
+    diseqc_port: Optional[int] = Field(default=None, ge=1, le=4)
+
+    autoconfiguration: str = Field(default="full", pattern="^(full|none)$")
+    selected_sids: List[SelectedSidItem] = Field(default_factory=list)
+
+    unicast: bool = True
+    ip_http: str = Field(default="0.0.0.0")
+    port_http: int = Field(default=4240, ge=1024, le=65535)
+
+    multicast_enabled: bool = False
+    autoconf_ip4: str = Field(default="239.100.%card.%number")
+    autoconf_multicast_port: str = Field(default="10000+%number")
+    multicast_auto_join: bool = False
+    multicast_ttl: int = Field(default=2, ge=1, le=255)
+    multicast_iface4: str = Field(default="")
+
+    dvr_thread: bool = True
+    dvr_thread_buffer_size: int = Field(default=5000, ge=100, le=200000)
+    ring_buffer_default_size: int = Field(default=16384, ge=512, le=524288)
+    rewrite_pat: bool = True
+    rewrite_pmt: bool = True
+    rewrite_sdt: bool = True
+    filter_transport_error: bool = True
+    sort_eit: bool = False
+    extra_directives: str = Field(default="")
+    raw_override: bool = False
+    raw_config: str = Field(default="")
+    enabled: bool = True
+
+
+class MultiplexCreateRequest(MultiplexBase):
+    apply_and_restart: bool = False
+
+
+class MultiplexUpdateRequest(MultiplexBase):
+    apply_and_restart: bool = False
+
+
+class MultiplexRawConfigRequest(BaseModel):
+    raw_config: str
+    raw_override: bool = True
+    apply_and_restart: bool = False
+
+
+class MultiplexOut(MultiplexBase):
+    id: int
+    instance_name: str
+    adapter_id: Optional[int] = None
+    config_path: str
+    generated_config: str = ""
+    service_status: str = "inactive"
+    created_at: datetime
+    updated_at: datetime
+
+
+# --- Scanner ---
+
+class ScanStartRequest(BaseModel):
+    adapter_num: int = Field(..., ge=0, le=63)
+    frontend_num: int = Field(default=0, ge=0, le=1)
+    plan_id: str = Field(..., description="isdbt_peru_latam | dvbt_6mhz | dvbt_7mhz | dvbt_8mhz | dvbt2_8mhz | dvbs_manual | single_freq")
+    delivery_system: Optional[str] = None
+    # Single frequency or range overrides
+    freq_khz: Optional[int] = None
+    bandwidth_mhz: Optional[int] = Field(default=6, ge=5, le=10)
+    channel_start: Optional[int] = Field(default=14, ge=1, le=69)
+    channel_end: Optional[int] = Field(default=51, ge=1, le=69)
+    # Satellite DVB-S/S2 fields
+    sat_freq_mhz: Optional[int] = None
+    polarization: Optional[str] = Field(default="H", pattern="^(H|V|L|R|h|v|l|r)$")
+    symbol_rate_ksps: Optional[int] = None
+    lnb_type: Optional[str] = Field(default="UNIVERSAL")  # UNIVERSAL | C-BAND | STANDARD | EXTENDED
+    diseqc_port: Optional[int] = Field(default=None, ge=1, le=4)
+    # Auto stop conflicting mumudvb service if busy
+    stop_service_if_busy: bool = False
+
+
+class ScanResultOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    job_id: int
+    service_name: str
+    provider: str
+    sid: int
+    delivery_system: str
+    frequency_hz: int
+    bandwidth_hz: Optional[int]
+    polarization: str
+    symbol_rate: Optional[int]
+    video_pid: Optional[int]
+    audio_pids: str
+    scrambled: bool
+    signal_dbm: Optional[float]
+    cnr_db: Optional[float]
+    channel_label: str
+
+
+class ScanJobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    adapter_num: int
+    frontend_num: int
+    plan_id: str
+    delivery_system: str
+    status: str
+    total_frequencies: int
+    scanned_frequencies: int
+    services_found: int
+    error_message: str
+    started_at: datetime
+    finished_at: Optional[datetime]
+    results: List[ScanResultOut] = Field(default_factory=list)
+
+
+class CreateMultiplexFromScanRequest(BaseModel):
+    job_id: int
+    frequency_hz: int
+    card: int = Field(..., ge=0, le=63)
+    tuner: int = Field(default=0, ge=0, le=1)
+    name: str = Field(..., min_length=1, max_length=128)
+    port_http: Optional[int] = Field(default=None, ge=1024, le=65535)
+    autoconfiguration: str = Field(default="full", pattern="^(full|none)$")
+    sids: List[int] = Field(default_factory=list)
+    multicast_enabled: bool = False
+    autoconf_ip4: str = Field(default="239.100.%card.%number")
+    autoconf_multicast_port: str = Field(default="10000+%number")
+    apply_and_start: bool = True
+
+
+# --- Live Telemetry & Streams ---
+
+class SignalMetrics(BaseModel):
+    has_lock: bool = False
+    has_signal: bool = False
+    has_carrier: bool = False
+    has_sync: bool = False
+    signal_dbm: Optional[float] = None
+    signal_percent: int = 0
+    cnr_db: Optional[float] = None
+    cnr_percent: int = 0
+    ber: int = 0
+    unc: int = 0
+    ts_discontinuities: int = 0
+
+
+class LiveStreamOut(BaseModel):
+    id: str  # "{multiplex_id}:{sid}"
+    multiplex_id: int
+    multiplex_name: str
+    instance_name: str
+    adapter_num: int
+    frontend_num: int
+    delivery_system: str
+    freq: int
+    sid: int
+    number: int
+    lcn: Optional[int] = None
+    name: str
+    service_type: str = "TV"
+    scrambled: bool = False
+    status: str = "OFFLINE"  # ON_AIR | TUNING | ERROR | OFFLINE
+    is_up: bool = False
+    signal: SignalMetrics
+    bitrate_kbps: float = 0.0
+    cc_errors: int = 0
+    clients_count: int = 0
+    http_url: str = ""
+    proxy_url: str = ""
+    udp_url: str = ""
+
+
+class SystemStatsOut(BaseModel):
+    cpu_percent: float = 0.0
+    ram_percent: float = 0.0
+    ram_used_gb: float = 0.0
+    ram_total_gb: float = 0.0
+    net_tx_mbps: float = 0.0
+    net_rx_mbps: float = 0.0
+    uptime_seconds: int = 0
+    server_ip: str = "127.0.0.1"
+
+
+class TelemetrySnapshot(BaseModel):
+    timestamp: str
+    system: SystemStatsOut
+    summary: Dict[str, Any]
+    multiplexes: List[Dict[str, Any]]
+    streams: List[LiveStreamOut]

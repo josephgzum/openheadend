@@ -1,0 +1,57 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #0b0f17;
+    color: #e2e8f0;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Slim dark NOC scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #0b0f17;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #24324a;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #334667;
+  }
+}
+
+.led-green {
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
+}
+.led-amber {
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.85);
+}
+.led-red {
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.85);
+}
+
+.noc-input {
+  @apply w-full rounded-md border border-[#24324a] bg-[#0b101b] px-3 py-1.5 text-sm text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500;
+}
+
+.noc-select {
+  @apply w-full rounded-md border border-[#24324a] bg-[#0b101b] px-3 py-1.5 text-sm text-slate-100 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500;
+}
+
+.noc-btn-primary {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-md bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.noc-btn-secondary {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-[#2a3954] bg-[#162033] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-[#1e2c45] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.noc-btn-danger {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-50;
+}

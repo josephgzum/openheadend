@@ -1,0 +1,27 @@
+[Unit]
+Description=OpenHeadend - DVB / ISDB-T / IPTV Headend Manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=openheadend
+Group=openheadend
+SupplementaryGroups=video systemd-journal
+WorkingDirectory=/opt/openheadend/backend
+Environment=OPENHEADEND_HOST=0.0.0.0
+Environment=OPENHEADEND_PORT=8000
+Environment=OPENHEADEND_BASE_DIR=/opt/openheadend
+Environment=OPENHEADEND_DATA_DIR=/var/lib/openheadend
+Environment=OPENHEADEND_DATABASE_URL=sqlite:////var/lib/openheadend/openheadend.db
+Environment=OPENHEADEND_FRONTEND_DIST_DIR=/opt/openheadend/frontend/dist
+ExecStart=/opt/openheadend/backend/venv/bin/python /opt/openheadend/backend/run.py
+Restart=always
+RestartSec=3
+LimitNOFILE=65536
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=openheadend
+
+[Install]
+WantedBy=multi-user.target

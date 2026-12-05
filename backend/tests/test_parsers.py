@@ -1,0 +1,328 @@
+"""Unit tests for OpenHeadend DVB/MuMuDVB/dvbv5 parsers and config generators.
+
+Runnable with either `pytest` or standard `python3 -m unittest` without external packages.
+"""
+
+import sys
+import types
+import unittest
+from pathlib import Path
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+# Lightweight shims when running outside the virtualenv (e.g., CI syntax/unit check)
+if "pydantic_settings" not in sys.modules:
+    fake_ps = types.ModuleType("pydantic_settings")
+
+    class _BaseSettings:
+        def __init__(self):
+            for k, v in self.__class__.__dict__.items():
+                if k.isupper():
+                    setattr(self, k, v)
+
+    fake_ps.BaseSettings = _BaseSettings
+    fake_ps.SettingsConfigDict = dict
+    sys.modules["pydantic_settings"] = fake_ps
+
+if "httpx" not in sys.modules:
+    fake_httpx = types.ModuleType("httpx")
+    fake_httpx.Timeout = object
+    fake_httpx.AsyncClient = object
+    sys.modules["httpx"] = fake_httpx
+
+if "pydantic" not in sys.modules:
+    fake_pyd = types.ModuleType("pydantic")
+
+    class _BaseModel:
+        def __init__(self, **kwargs):
+            for k, v in self.__class__.__dict__.items():
+                if not k.startswith("_") and not callable(v):
+                    setattr(self, k, v)
+            for k, v in kwargs.items():
+                setattr(self, k, v)
+
+        def model_dump(self):
+            return dict(self.__dict__)
+
+    fake_pyd.BaseModel = _BaseModel
+    fake_pyd.ConfigDict = dict
+    fake_pyd.Field = lambda default=None, **_kw: default
+    sys.modules["pydantic"] = fake_pyd
+
+if "app.database" not in sys.modules:
+    try:
+        import sqlalchemy  # noqa: F401
+    except ImportError:
+        fake_db = types.ModuleType("app.database")
+        fake_db.SessionLocal = object
+        fake_db.Base = object
+        sys.modules["app.database"] = fake_db
+        fake_models = types.ModuleType("app.models")
+        fake_models.ScanJob = object
+        fake_models.ScanResult = object
+        sys.modules["app.models"] = fake_models
+
+from app.services.dvb_hardware import parse_dvb_fe_tool_output, parse_mumudvb_list_output
+from app.services.frequency_plans import build_dvbv5_initial_file, frequency_to_isdbt_channel
+from app.services.mumudvb_client import (
+    parse_channels_list_json,
+    parse_playlist_m3u,
+    parse_signal_power_json,
+)
+from app.services.mumudvb_config import generate_mumudvb_config, parse_mumudvb_config
+from app.services.scanner import parse_dvbv5_channel_conf, parse_dvbv5_scan_line
+
+
+class TestOpenHeadendParsers(unittest.TestCase):
+    def test_parse_mumudvb_list_tbs6508(self):
+        sample = """
+        ==================================
+        MuMuDVB Version 2.1.0
+        List of DVB cards:
+        ==================================
+        Card 0 - /dev/dvb/adapter0
+          Frontend 0 : TurboSight TBS 6508 DVB-T/T2/C/ISDB-T
+            Delivery systems: DVBT DVBT2 DVBC/ANNEX_A ISDBT
+          Frontend 1 : TurboSight TBS 6508 DVB-S/S2/S2X
+            Delivery systems: DVBS DVBS2
+        Card 1 - /dev/dvb/adapter1
+          Frontend 0 : TurboSight TBS 6508 DVB-T/T2/C/ISDB-T
+            Delivery systems: ISDBT DVBT2
+        """
+        adapters = parse_mumudvb_list_output(sample)
+        self.assertEqual(sorted(adapters.keys()), [0, 1])
+        self.assertTrue(adapters[0].has_frontend1)
+        self.assertIn("ISDBT", adapters[0].supported_standards)
+        self.assertIn("DVBS2", adapters[0].supported_standards)
+        self.assertIn("DVBC_ANNEX_A", adapters[0].supported_standards)
+        self.assertIn("TBS 6508", adapters[0].frontend0_name)
+        self.assertIn("DVB-S/S2", adapters[0].frontend1_name)
+
+    def test_parse_dvb_fe_tool(self):
+        sample = """
+        Device TurboSight TBS 6508 DVB-T/T2/C/ISDB-T (/dev/dvb/adapter0/frontend0) capabilities:
+             CAN_FEC_AUTO
+        Supported delivery systems:
+             DVBT
+             DVBT2
+             [ISDBT]
+             DVBC/ANNEX_A
+        """
+        name, stds = parse_dvb_fe_tool_output(sample)
+        self.assertIn("TBS 6508", name)
+        self.assertEqual(stds, ["DVBT", "DVBT2", "ISDBT", "DVBC_ANNEX_A"])
+
+    def test_parse_signal_power_variants(self):
+        # 1. DVBv5 millidecibels (Si2168 / TBS6508)
+        m1 = parse_signal_power_json(
+            {
+                "frontend_status": {"has_lock": 1, "has_signal": 1, "has_carrier": 1, "has_sync": 1},
+                "strength": -48500,
+                "snr": 24300,
+                "ber": 0,
+                "ub": 2,
+                "ts_discontinuities": 1,
+            },
+            delivery_system="ISDBT",
+        )
+        self.assertTrue(m1.has_lock)
+        self.assertEqual(m1.signal_dbm, -48.5)
+        self.assertEqual(m1.cnr_db, 24.3)
+        self.assertEqual(m1.cnr_percent, 81)
+        self.assertEqual(m1.ts_discontinuities, 1)
+
+        # 2. Nested DVBv5 scale/value format
+        m2 = parse_signal_power_json(
+            {
+                "has_lock": True,
+                "signal_strength": {"scale": "dBm", "value": -55.0},
+                "snr": {"scale": "dB", "value": 14.4},
+            },
+            delivery_system="DVBS2",
+        )
+        self.assertEqual(m2.signal_dbm, -55.0)
+        self.assertEqual(m2.cnr_db, 14.4)
+        self.assertEqual(m2.cnr_percent, 80)
+
+    def test_parse_channels_list_json(self):
+        # Standard MuMuDVB 2.1.0 array root (traffic in kB/s -> * 8 = kbps)
+        sample = [
+            {
+                "number": 1,
+                "lcn": 2,
+                "name": "LATINA HD",
+                "service_id": 59201,
+                "ip_multicast": "239.100.0.1",
+                "port_multicast": 10001,
+                "is_up": 1,
+                "ratio_scrambled": 0,
+                "traffic": 600.0,
+                "num_clients": 3,
+            }
+        ]
+        channels = parse_channels_list_json(sample)
+        self.assertEqual(len(channels), 1)
+        self.assertEqual(channels[0]["sid"], 59201)
+        self.assertEqual(channels[0]["bitrate_kbps"], 4800.0)
+        self.assertTrue(channels[0]["is_up"])
+        self.assertFalse(channels[0]["scrambled"])
+        self.assertEqual(channels[0]["udp_ip"], "239.100.0.1")
+        self.assertEqual(channels[0]["udp_port"], 10001)
+
+    def test_parse_playlist_m3u(self):
+        m3u = "#EXTM3U\n#EXTINF:-1,AMERICA TV HD\nhttp://192.168.1.10:4240/bysid/59208\n"
+        parsed = parse_playlist_m3u(m3u)
+        self.assertEqual(parsed[0]["sid"], 59208)
+        self.assertEqual(parsed[0]["name"], "AMERICA TV HD")
+
+    def test_isdbt_peru_plan(self):
+        content, ds, entries = build_dvbv5_initial_file("isdbt_peru_latam", channel_start=14, channel_end=51)
+        self.assertEqual(ds, "ISDBT")
+        self.assertEqual(len(entries), 38)
+        self.assertEqual(entries[0]["frequency_hz"], 473143000)
+        self.assertEqual(entries[-1]["frequency_hz"], 695143000)
+        self.assertIn("[CH31]", content)
+        self.assertIn("FREQUENCY = 575143000", content)
+        self.assertEqual(frequency_to_isdbt_channel(575143000), "CH31")
+
+    def test_generate_mumudvb_config_isdbt_and_dvbs2(self):
+        conf_isdbt = generate_mumudvb_config(
+            {
+                "name": "Nacionales CH31",
+                "instance_name": "tuner0",
+                "card": 0,
+                "tuner": 0,
+                "delivery_system": "ISDBT",
+                "freq": 575143,
+                "bandwidth": "6MHz",
+                "unicast": True,
+                "ip_http": "0.0.0.0",
+                "port_http": 4240,
+                "multicast_enabled": True,
+                "autoconf_ip4": "239.100.0.%number",
+                "autoconf_multicast_port": "10000+%number",
+                "multicast_auto_join": False,
+                "multicast_ttl": 4,
+                "dvr_thread": True,
+                "dvr_thread_buffer_size": 5000,
+                "ring_buffer_default_size": 16384,
+                "rewrite_pat": True,
+                "rewrite_pmt": True,
+                "rewrite_sdt": True,
+                "filter_transport_error": True,
+            }
+        )
+        self.assertIn("delivery_system=ISDBT", conf_isdbt)
+        self.assertIn("freq=575143", conf_isdbt)
+        self.assertIn("bandwidth=6MHz", conf_isdbt)
+        self.assertIn("port_http=4240", conf_isdbt)
+        self.assertIn("autoconf_multicast_port=10000+%number", conf_isdbt)
+        self.assertIn("multicast_auto_join=0", conf_isdbt)
+        self.assertIn("dvr_thread=1", conf_isdbt)
+        self.assertIn("rewrite_pat=1", conf_isdbt)
+
+        conf_sat = generate_mumudvb_config(
+            {
+                "name": "Satelite C-Band",
+                "instance_name": "tuner4",
+                "card": 4,
+                "tuner": 1,
+                "delivery_system": "DVBS2",
+                "freq": 3880,
+                "pol": "v",
+                "srate": 30000,
+                "lnb_type": "cband",
+                "diseqc_port": 2,
+                "autoconfiguration": "full",
+                "selected_sids": [{"sid": 101}, {"sid": 102}],
+                "unicast": True,
+                "port_http": 4244,
+            }
+        )
+        self.assertIn("tuner=1", conf_sat)
+        self.assertIn("delivery_system=DVBS2", conf_sat)
+        self.assertIn("pol=v", conf_sat)
+        self.assertIn("srate=30000", conf_sat)
+        self.assertIn("lnb_lof_standard=5150", conf_sat)
+        self.assertIn("sat_number=2", conf_sat)
+        self.assertIn("autoconf_sid_list=101 102", conf_sat)
+
+    def test_parse_dvbv5_scan_line(self):
+        e_freq = parse_dvbv5_scan_line("Scanning frequency #18 575143000")
+        self.assertEqual(e_freq["type"], "frequency")
+        self.assertEqual(e_freq["index"], 18)
+        self.assertEqual(e_freq["frequency_hz"], 575143000)
+
+        e_sig = parse_dvbv5_scan_line("Lock   (0x1f) Signal= -47.20dBm C/N= 25.40dB")
+        self.assertEqual(e_sig["type"], "signal")
+        self.assertTrue(e_sig["locked"])
+        self.assertEqual(e_sig["lock_hex"], "0x1f")
+        self.assertEqual(e_sig["signal_dbm"], -47.2)
+        self.assertEqual(e_sig["cnr_db"], 25.4)
+
+        e_srv = parse_dvbv5_scan_line("Service Latina HD, provider Latina: digital television")
+        self.assertEqual(e_srv["type"], "service")
+        self.assertEqual(e_srv["service_name"], "Latina HD")
+        self.assertEqual(e_srv["provider"], "Latina")
+
+    def test_parse_dvbv5_channel_conf(self):
+        conf = """
+        [Latina HD]
+            SERVICE_ID = 59201
+            VIDEO_PID = 256
+            AUDIO_PID = 257 258
+            FREQUENCY = 575143000
+            BANDWIDTH_HZ = 6000000
+            DELIVERY_SYSTEM = ISDBT
+
+        [HBO 2 HD]
+            SERVICE_ID = 402
+            VIDEO_PID = 1020
+            AUDIO_PID = 1021
+            FREQUENCY = 11880000
+            POLARIZATION = HORIZONTAL
+            SYMBOL_RATE = 30000000
+            DELIVERY_SYSTEM = DVBS2
+            SCRAMBLED = 1
+        """
+        services = parse_dvbv5_channel_conf(conf)
+        self.assertEqual(len(services), 2)
+        self.assertEqual(services[0]["service_name"], "Latina HD")
+        self.assertEqual(services[0]["sid"], 59201)
+        self.assertEqual(services[0]["frequency_hz"], 575143000)
+        self.assertFalse(services[0]["scrambled"])
+        self.assertEqual(services[1]["delivery_system"], "DVBS2")
+        self.assertEqual(services[1]["polarization"], "HORIZONTAL")
+        self.assertTrue(services[1]["scrambled"])
+
+    def test_parse_existing_mumudvb_config(self):
+        raw = """
+        # Config existente en produccion
+        card=0
+        tuner=0
+        delivery_system=ISDBT
+        freq=575143
+        bandwidth=6MHz
+        autoconfiguration=full
+        unicast=1
+        ip_http=0.0.0.0
+        port_http=4240
+        multicast=1
+        autoconf_ip4=239.100.0.%number
+        autoconf_multicast_port=10000+%number
+        multicast_auto_join=0
+        """
+        parsed = parse_mumudvb_config(raw, "tuner0")
+        self.assertEqual(parsed["card"], 0)
+        self.assertEqual(parsed["delivery_system"], "ISDBT")
+        self.assertEqual(parsed["freq"], 575143)
+        self.assertEqual(parsed["port_http"], 4240)
+        self.assertTrue(parsed["unicast"])
+        self.assertTrue(parsed["multicast_enabled"])
+        self.assertTrue(parsed["raw_override"])
+
+
+if __name__ == "__main__":
+    unittest.main()
