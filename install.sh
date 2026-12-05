@@ -71,7 +71,7 @@ if [[ ! -x "/usr/local/bin/mumudvb" ]]; then
     git clone --depth 1 https://github.com/braice/MuMuDVB.git "${MUMU_BUILD_DIR}"
     pushd "${MUMU_BUILD_DIR}" >/dev/null
     autoreconf -i -f
-    CFLAGS="-O2 -fcommon" ./configure --prefix=/usr/local --disable-cam-support
+    CFLAGS="-O2 -fcommon" ./configure --prefix=/usr/local --enable-scam-support --disable-cam-support
     make -j"$(nproc)"
     make install
     popd >/dev/null

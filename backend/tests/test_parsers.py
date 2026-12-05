@@ -92,6 +92,7 @@ if "app.database" not in sys.modules:
     fake_models.AlertEvent = object
     fake_models.AppSetting = object
     fake_models.Channel = object
+    fake_models.EpgProgram = object
     fake_models.Multiplex = object
     fake_models.ScanJob = object
     fake_models.ScanResult = object
@@ -101,6 +102,12 @@ if "app.database" not in sys.modules:
 from app.schemas import AlertSettings, HttpPlaySecuritySettings
 from app.services.alerts import AlertManager
 from app.services.dvb_hardware import parse_dvb_fe_tool_output, parse_mumudvb_list_output
+from app.services.epg_extractor import (
+    bcd_duration_to_seconds,
+    decode_dvb_text,
+    extract_eit_from_ts_bytes,
+    mjd_bcd_to_datetime,
+)
 from app.services.failover import FailoverTracker, parse_udp_url
 from app.services.frequency_plans import build_dvbv5_initial_file, frequency_to_isdbt_channel
 from app.services.http_play_security import check_access_rules, is_ip_allowed, validate_ip_whitelist
@@ -584,6 +591,67 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertIn('openheadend_tuner_cnr_db{instance="tuner0",adapter="0",standard="ISDBT",freq="575143"} 21.3', prom)
         self.assertIn('openheadend_stream_up{instance="tuner0",sid="32",name="LATINA"} 1', prom)
         self.assertIn("openheadend_watchdog_restarts_total 2", prom)
+
+    def test_softcam_config_and_dvb_eit_parser(self):
+        # 1. Softcam / OSCam directives in MuMuDVB 2.1.0 .conf
+        conf = generate_mumudvb_config(
+            {
+                "name": "Sat CA",
+                "instance_name": "tuner5",
+                "card": 5,
+                "tuner": 1,
+                "delivery_system": "DVBS2",
+                "freq": 11880,
+                "pol": "h",
+                "srate": 30000,
+                "scam_support": True,
+                "decsa_delay": 600000,
+                "send_delay": 1800000,
+                "dont_send_scrambled": True,
+            }
+        )
+        self.assertIn("scam_support=1", conf)
+        self.assertIn("decsa_delay=600000", conf)
+        self.assertIn("send_delay=1800000", conf)
+        self.assertIn("dont_send_scrambled=1", conf)
+
+        # 2. Pure-Python DVB EIT (PID 0x0012) MPEG-TS packet extraction
+        dt = mjd_bcd_to_datetime(bytes([0xE6, 0x7A, 0x14, 0x30, 0x00]))
+        self.assertIsNotNone(dt)
+        self.assertEqual((dt.hour, dt.minute, dt.second), (14, 30, 0))
+        self.assertEqual(bcd_duration_to_seconds(bytes([0x01, 0x30, 0x00])), 5400)
+        self.assertEqual(decode_dvb_text(b"\x15Noticiero Central"), "Noticiero Central")
+
+        # Build valid 188-byte MPEG-TS packet carrying PID 0x0012 EIT table 0x4E
+        title = b"\x15Latina Noticias"
+        text = b"\x15Edicion Mediodia"
+        desc_body = b"spa" + bytes([len(title)]) + title + bytes([len(text)]) + text
+        desc = bytes([0x4D, len(desc_body)]) + desc_body
+        event = (
+            bytes([0x00, 0x2A])  # event_id = 42
+            + bytes([0xE6, 0x7A, 0x17, 0x00, 0x00])  # start UTC 17:00:00
+            + bytes([0x01, 0x00, 0x00])  # duration 1h
+            + bytes([(len(desc) >> 8) & 0x0F, len(desc) & 0xFF])
+            + desc
+        )
+        # EIT header after section_length (11 bytes) + event + 4-byte dummy CRC
+        body = (
+            bytes([0x00, 0x20])  # service_id = 32
+            + bytes([0xC1, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x4E])
+            + event
+            + bytes([0, 0, 0, 0])
+        )
+        section = bytes([0x4E, 0xF0 | ((len(body) >> 8) & 0x0F), len(body) & 0xFF]) + body
+        payload = bytes([0x00]) + section  # pointer_field = 0
+        ts_pkt = bytes([0x47, 0x40, 0x12, 0x10]) + payload.ljust(184, b"\xFF")
+
+        events = extract_eit_from_ts_bytes(ts_pkt)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["sid"], 32)
+        self.assertEqual(events[0]["event_id"], 42)
+        self.assertEqual(events[0]["title"], "Latina Noticias")
+        self.assertEqual(events[0]["description"], "Edicion Mediodia")
+        self.assertEqual(events[0]["language"], "spa")
 
 
 if __name__ == "__main__":

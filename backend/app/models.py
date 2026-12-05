@@ -113,6 +113,11 @@ class Multiplex(Base):
     rewrite_sdt: Mapped[bool] = mapped_column(Boolean, default=True)
     filter_transport_error: Mapped[bool] = mapped_column(Boolean, default=False)
     sort_eit: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Softcam / OSCam software descrambling (MuMuDVB 2.1.0 scam_support)
+    scam_support: Mapped[bool] = mapped_column(Boolean, default=False)
+    decsa_delay: Mapped[int] = mapped_column(Integer, default=500000)
+    send_delay: Mapped[int] = mapped_column(Integer, default=1500000)
+    dont_send_scrambled: Mapped[bool] = mapped_column(Boolean, default=False)
     extra_directives: Mapped[str] = mapped_column(Text, default="")
     raw_override: Mapped[bool] = mapped_column(Boolean, default=False)
     raw_config: Mapped[str] = mapped_column(Text, default="")
@@ -252,3 +257,21 @@ class TunerMetricSample(Base):
     cc_errors: Mapped[int] = mapped_column(Integer, default=0)
     on_air_channels: Mapped[int] = mapped_column(Integer, default=0)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class EpgProgram(Base):
+    """DVB EIT Electronic Program Guide event exported to XMLTV (/api/epg/guide.xml)."""
+
+    __tablename__ = "epg_programs"
+    __table_args__ = (UniqueConstraint("multiplex_id", "sid", "event_id", name="uq_epg_mux_sid_evt"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    multiplex_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    sid: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    event_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    stop_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    language: Mapped[str] = mapped_column(String(8), default="spa")
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

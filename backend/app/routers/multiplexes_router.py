@@ -84,6 +84,10 @@ def _serialize_multiplex(mux: Multiplex) -> MultiplexOut:
         rewrite_sdt=mux.rewrite_sdt,
         filter_transport_error=mux.filter_transport_error,
         sort_eit=mux.sort_eit,
+        scam_support=bool(getattr(mux, "scam_support", False)),
+        decsa_delay=getattr(mux, "decsa_delay", 500000) or 500000,
+        send_delay=getattr(mux, "send_delay", 1500000) or 1500000,
+        dont_send_scrambled=bool(getattr(mux, "dont_send_scrambled", False)),
         extra_directives=mux.extra_directives,
         raw_override=mux.raw_override,
         raw_config=mux.raw_config or disk_raw or generated,
@@ -136,6 +140,10 @@ def _apply_payload_to_model(mux: Multiplex, payload: MultiplexBase, db: Session)
     mux.rewrite_sdt = payload.rewrite_sdt
     mux.filter_transport_error = payload.filter_transport_error
     mux.sort_eit = payload.sort_eit
+    mux.scam_support = payload.scam_support
+    mux.decsa_delay = payload.decsa_delay
+    mux.send_delay = payload.send_delay
+    mux.dont_send_scrambled = payload.dont_send_scrambled
     mux.extra_directives = payload.extra_directives
     mux.raw_override = payload.raw_override
     mux.raw_config = payload.raw_config
@@ -189,6 +197,10 @@ def sync_existing_multiplexes(db: Session) -> int:
             rewrite_sdt=parsed["rewrite_sdt"],
             filter_transport_error=parsed["filter_transport_error"],
             sort_eit=parsed["sort_eit"],
+            scam_support=parsed["scam_support"],
+            decsa_delay=parsed["decsa_delay"],
+            send_delay=parsed["send_delay"],
+            dont_send_scrambled=parsed["dont_send_scrambled"],
             raw_override=True,
             raw_config=parsed["raw_config"],
             config_path=path_str,

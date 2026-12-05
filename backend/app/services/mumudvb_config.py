@@ -95,6 +95,10 @@ def generate_mumudvb_config(mux: Any) -> str:
     rewrite_sdt = bool(_get(mux, "rewrite_sdt", True))
     filter_transport_error = bool(_get(mux, "filter_transport_error", False))
     sort_eit = bool(_get(mux, "sort_eit", False))
+    scam_support = bool(_get(mux, "scam_support", False))
+    decsa_delay = int(_get(mux, "decsa_delay", 500000) or 500000)
+    send_delay = int(_get(mux, "send_delay", 1500000) or 1500000)
+    dont_send_scrambled = bool(_get(mux, "dont_send_scrambled", False))
     extra_directives = str(_get(mux, "extra_directives", "") or "").strip()
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -178,6 +182,21 @@ def generate_mumudvb_config(mux: Any) -> str:
             "check_status=1",
         ]
     )
+
+    # Softcam / OSCam software descrambling (libdvbcsa)
+    if scam_support:
+        lines.extend(
+            [
+                "",
+                "# --- Softcam / OSCam Descrambling (scam_support) ---",
+                "scam_support=1",
+                f"decsa_delay={decsa_delay}",
+                f"send_delay={send_delay}",
+                f"dont_send_scrambled={1 if dont_send_scrambled else 0}",
+            ]
+        )
+    elif dont_send_scrambled:
+        lines.append("dont_send_scrambled=1")
 
     # HTTP Unicast
     lines.extend(
@@ -408,6 +427,10 @@ def parse_mumudvb_config(content: str, instance_name: str) -> Dict[str, Any]:
         "rewrite_sdt": _parse_bool(kv.get("rewrite_sdt", "1"), True),
         "filter_transport_error": _parse_bool(kv.get("filter_transport_error", "0"), False),
         "sort_eit": _parse_bool(kv.get("sort_eit", "0"), False),
+        "scam_support": _parse_bool(kv.get("scam_support", "0"), False),
+        "decsa_delay": _parse_int(kv.get("decsa_delay", "500000"), 500000) or 500000,
+        "send_delay": _parse_int(kv.get("send_delay", "1500000"), 1500000) or 1500000,
+        "dont_send_scrambled": _parse_bool(kv.get("dont_send_scrambled", "0"), False),
         "raw_override": True,
         "raw_config": content,
     }

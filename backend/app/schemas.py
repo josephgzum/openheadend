@@ -127,6 +127,10 @@ class MultiplexBase(BaseModel):
     rewrite_sdt: bool = True
     filter_transport_error: bool = False
     sort_eit: bool = False
+    scam_support: bool = False
+    decsa_delay: int = Field(default=500000, ge=0, le=5000000)
+    send_delay: int = Field(default=1500000, ge=0, le=10000000)
+    dont_send_scrambled: bool = False
     extra_directives: str = Field(default="")
     raw_override: bool = False
     raw_config: str = Field(default="")

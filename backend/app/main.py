@@ -15,6 +15,7 @@ from app.routers import (
     alerts_router,
     auth_router,
     backup_router,
+    epg_router,
     logs_router,
     multiplexes_router,
     scanner_router,
@@ -63,6 +64,7 @@ app.include_router(multiplexes_router.router)
 app.include_router(scanner_router.router)
 app.include_router(streams_router.router)
 app.include_router(alerts_router.router)
+app.include_router(epg_router.router)
 app.include_router(backup_router.router)
 app.include_router(logs_router.router)
 app.include_router(ws_router.router)

@@ -38,10 +38,14 @@ Diseñada y probada para cabeceras IPTV de producción con tarjetas multi-tuner 
 - **Constructor visual de `/etc/mumudvb/configs/tunerX.conf`:** Salida HTTP Unicast, salida **UDP Push / Multicast** para **XUI / Xtream UI / Flussonic** (`autoconf_ip4`, `autoconf_multicast_port=10000+%number`, `multicast_auto_join=0`, `multicast_ttl`), `dvr_thread=1`, buffers y reescritura de tablas (`rewrite_pat`, `rewrite_pmt`, `rewrite_sdt`).
 - **Editor `.conf` crudo avanzado** e **importación automática** de archivos `.conf` ya existentes en producción sin sobrescribirlos.
 
-### Exportación IPTV, Logs y Seguridad
-- **Playlist M3U Maestra dinámica:** `/api/playlist/master.m3u` consolidando todos los tuners activos con la IP real del servidor (soporta `?mode=http|udp` y `?online=true`).
-- **Visor de Logs en vivo:** Conectado por WebSocket a `journalctl -u mumudvb@tunerX -f` con filtros `Info`, `WARN` y `ERRO`.
-- **Autenticación JWT + `bcrypt`** para proteger el panel en red.
+### Exportación IPTV, EPG XMLTV, Alertas, Métricas y Seguridad
+- **Playlist M3U Maestra dinámica + HTTP Play (`/api/streams/play/{id}`):** personalización de nombres, grupos, logos (`tvg-logo`), orden, seguridad por token/IP y **Failover automático** Primario → Respaldo.
+- **Analizador de Stream & PIDs en vivo (estilo `astra --analyze`):** tabla de PIDs MPEG-TS (Dec/Hex), diagnóstico RF crudo e inspección profunda opcional con `ffprobe` (resolución, códec, FPS y pistas de audio).
+- **Watchdog Automático + Hook `systemd-sleep`:** reinicio automático de tuners congelados en `0 kbps` y recuperación limpia de tarjetas PCIe TBS (`tbsecp3`) tras suspensión.
+- **Alertas NOC en tiempo real:** notificaciones por **Telegram Bot** y **Webhooks** (Discord/Slack/JSON) ante pérdida RF, `C/N` bajo, picos CC o reinicios Watchdog.
+- **Historial 24h, Sparklines y Prometheus (`/metrics`):** gráficos de 1h/6h/24h de `C/N`, Bitrate y CC + exportación estándar para Grafana / Prometheus / Zabbix.
+- **Softcam / OSCam (`scam_support=1` + `libdvbcsa`)** y **Guía EPG DVB EIT → XMLTV (`/api/epg/guide.xml`)** sincronizada con `tvg-id`.
+- **Backup / Migración JSON en 1 clic**, visor `journalctl -f` en vivo y autenticación **JWT + `bcrypt`**.
 
 ---
 
@@ -82,6 +86,8 @@ El instalador configura automáticamente:
 | **Playlist M3U (HTTP)** | `http://<IP_DEL_SERVIDOR>:8000/api/playlist/master.m3u` |
 | **Playlist M3U (UDP)** | `http://<IP_DEL_SERVIDOR>:8000/api/playlist/master.m3u?mode=udp` |
 | **Solo canales ON AIR** | `http://<IP_DEL_SERVIDOR>:8000/api/playlist/master.m3u?online=true` |
+| **Guía EPG (XMLTV)** | `http://<IP_DEL_SERVIDOR>:8000/api/epg/guide.xml` |
+| **Métricas Prometheus** | `http://<IP_DEL_SERVIDOR>:8000/metrics` |
 
 ---
 

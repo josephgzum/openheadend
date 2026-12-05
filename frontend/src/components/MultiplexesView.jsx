@@ -53,6 +53,10 @@ const EMPTY_FORM = {
   rewrite_sdt: true,
   filter_transport_error: false,
   sort_eit: false,
+  scam_support: false,
+  decsa_delay: 500000,
+  send_delay: 1500000,
+  dont_send_scrambled: false,
   extra_directives: '',
   raw_override: false,
   raw_config: '',
@@ -162,6 +166,10 @@ export default function MultiplexesView({ onNotify }) {
     rewrite_sdt: Boolean(f.rewrite_sdt),
     filter_transport_error: Boolean(f.filter_transport_error),
     sort_eit: Boolean(f.sort_eit),
+    scam_support: Boolean(f.scam_support),
+    decsa_delay: Number(f.decsa_delay || 500000),
+    send_delay: Number(f.send_delay || 1500000),
+    dont_send_scrambled: Boolean(f.dont_send_scrambled),
     extra_directives: f.extra_directives,
     raw_override: Boolean(f.raw_override),
     raw_config: f.raw_config,
@@ -902,7 +910,7 @@ export default function MultiplexesView({ onNotify }) {
                         ['rewrite_sdt', 'rewrite_sdt=1'],
                         ['filter_transport_error', 'filter_transport_error'],
                         ['sap', 'sap (anuncios SAP)'],
-                        ['sort_eit', 'sort_eit'],
+                        ['sort_eit', 'sort_eit (habilita EPG EIT)'],
                       ].map(([key, label]) => (
                         <label key={key} className="flex items-center gap-1.5 font-mono text-[11px]">
                           <input
@@ -914,6 +922,65 @@ export default function MultiplexesView({ onNotify }) {
                         </label>
                       ))}
                     </div>
+                  </div>
+
+                  {/* Section 5: Softcam / OSCam (scam_support + libdvbcsa) */}
+                  <div className="rounded-lg border border-[#1f2a3d] bg-[#0d1320] p-3.5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h4 className="font-mono text-[11px] font-bold uppercase text-purple-400">
+                          5. Softcam / OSCam (Descifrado CA vía libdvbcsa)
+                        </h4>
+                        <p className="text-[10px] text-slate-500">
+                          Habilita <code className="text-purple-300">scam_support=1</code> para descifrar canales codificados mediante OSCam dvbapi.
+                        </p>
+                      </div>
+                      <ToggleSwitch
+                        checked={Boolean(form.scam_support)}
+                        onChange={(val) => setForm({ ...form, scam_support: val })}
+                        label={form.scam_support ? 'ON' : 'OFF'}
+                        color="emerald"
+                      />
+                    </div>
+
+                    {form.scam_support && (
+                      <div className="mt-3 space-y-3 border-t border-[#1a2436] pt-3">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-[11px] text-slate-400">
+                              decsa_delay (µs)
+                            </label>
+                            <input
+                              type="number"
+                              value={form.decsa_delay}
+                              onChange={(e) => setForm({ ...form, decsa_delay: e.target.value })}
+                              className="noc-input font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] text-slate-400">
+                              send_delay (µs)
+                            </label>
+                            <input
+                              type="number"
+                              value={form.send_delay}
+                              onChange={(e) => setForm({ ...form, send_delay: e.target.value })}
+                              className="noc-input font-mono"
+                            />
+                          </div>
+                        </div>
+                        <label className="flex items-center gap-2 font-mono text-[11px] text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(form.dont_send_scrambled)}
+                            onChange={(e) =>
+                              setForm({ ...form, dont_send_scrambled: e.target.checked })
+                            }
+                          />
+                          dont_send_scrambled=1 (descartar paquetes sin llave CW válida)
+                        </label>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (

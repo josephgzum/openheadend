@@ -224,6 +224,9 @@ export const api = {
   clearAlertEvents: () => apiRequest('/api/alerts/events', { method: 'DELETE' }),
   getMultiplexHistory: (muxId, hours = 24) =>
     apiRequest(`/api/metrics/history/${muxId}?hours=${hours}`),
+  listEpgPrograms: (limit = 200) => apiRequest(`/api/epg/programs?limit=${limit}`),
+  refreshEpg: (duration = 4.5) =>
+    apiRequest(`/api/epg/refresh?duration=${duration}`, { method: 'POST' }),
   getLogs: (instance, lines = 200, level = 'ALL') =>
     apiRequest(`/api/logs/${instance}?lines=${lines}&level=${level}`),
 };
