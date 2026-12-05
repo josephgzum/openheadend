@@ -108,6 +108,7 @@ from app.services.mumudvb_client import (
 )
 from app.services.mumudvb_config import generate_mumudvb_config, parse_mumudvb_config
 from app.services.scanner import parse_dvbv5_channel_conf, parse_dvbv5_scan_line
+from app.services.stream_analyzer import parse_ffprobe_output
 from app.services.systemd_manager import ensure_mumudvb_runtime_directory_in_unit
 from app.services.telemetry import TunerWatchdog
 
@@ -460,6 +461,61 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertEqual(tracker.get_source(42), "backup")
         tracker.clear(42)
         self.assertEqual(tracker.get_source(42), "primary")
+
+    def test_parse_pids_and_ffprobe_output(self):
+        channels = parse_channels_list_json(
+            [
+                {
+                    "number": 1,
+                    "name": "LATINA HD",
+                    "service_id": 32,
+                    "pmt_pid": 256,
+                    "pcr_pid": 257,
+                    "is_up": 1,
+                    "traffic": 500.0,
+                    "pids": [
+                        {"number": 257, "type": "Video (H.264)", "language": ""},
+                        {"number": 258, "type": "Audio (AAC)", "language": "spa"},
+                    ],
+                }
+            ]
+        )
+        self.assertEqual(channels[0]["pmt_pid"], 256)
+        self.assertEqual(channels[0]["pcr_pid"], 257)
+        self.assertEqual(len(channels[0]["pids"]), 2)
+        self.assertEqual(channels[0]["pids"][1]["language"], "spa")
+
+        probe = parse_ffprobe_output(
+            {
+                "format": {"format_long_name": "MPEG-TS (MPEG-2 Transport Stream)", "bit_rate": "5200000"},
+                "streams": [
+                    {
+                        "id": "0x101",
+                        "codec_type": "video",
+                        "codec_name": "h264",
+                        "profile": "High",
+                        "width": 1920,
+                        "height": 1080,
+                        "avg_frame_rate": "30000/1001",
+                        "pix_fmt": "yuv420p",
+                    },
+                    {
+                        "id": "0x102",
+                        "codec_type": "audio",
+                        "codec_name": "aac_latm",
+                        "channels": 2,
+                        "sample_rate": "48000",
+                        "tags": {"language": "spa"},
+                    },
+                ],
+            }
+        )
+        self.assertTrue(probe["available"])
+        self.assertEqual(probe["total_bitrate_kbps"], 5200.0)
+        self.assertEqual(probe["video"][0]["resolution"], "1920x1080")
+        self.assertEqual(probe["video"][0]["fps"], 29.97)
+        self.assertEqual(probe["audio"][0]["codec"], "AAC_LATM")
+        self.assertEqual(probe["audio"][0]["language"], "spa")
 
 
 if __name__ == "__main__":

@@ -189,6 +189,8 @@ export const api = {
 
   // Streams, Channels, HTTP Play Security & Logs
   getTelemetry: () => apiRequest('/api/streams/telemetry'),
+  analyzeStream: (muxId, sid, probe = false) =>
+    apiRequest(`/api/streams/analyze/${muxId}/${sid}?probe=${probe}`),
   getMasterPlaylist: (mode = 'play', online = false) =>
     apiRequest(`/api/playlist/master.m3u?mode=${mode}&online=${online}`),
   listChannels: () => apiRequest('/api/channels'),

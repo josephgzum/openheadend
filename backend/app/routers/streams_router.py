@@ -24,6 +24,7 @@ from app.services.http_play_security import (
     verify_http_play_access,
 )
 from app.services.playlist import build_master_m3u
+from app.services.stream_analyzer import analyze_channel_stream
 from app.services.telemetry import telemetry_manager
 
 router = APIRouter(tags=["streams"])
@@ -45,6 +46,38 @@ async def get_telemetry_snapshot(_user: User = Depends(get_current_user)) -> dic
     if not snap:
         snap = await telemetry_manager.collect_once()
     return snap
+
+
+@router.get("/api/streams/analyze/{mux_id}/{sid}")
+async def analyze_stream_endpoint(
+    mux_id: int,
+    sid: int,
+    probe: bool = Query(default=False),
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Astra-style live stream & PID analyzer with optional ffprobe deep inspection."""
+    mux = db.query(Multiplex).filter(Multiplex.id == mux_id).first()
+    if not mux:
+        raise HTTPException(status_code=404, detail="Múltiplex no encontrado.")
+    if not mux.unicast:
+        raise HTTPException(
+            status_code=400,
+            detail="El analizador requiere HTTP Unicast habilitado en este múltiplex.",
+        )
+    result = await analyze_channel_stream(
+        port_http=mux.port_http,
+        delivery_system=mux.delivery_system,
+        sid=sid,
+        run_probe=probe,
+    )
+    result["multiplex_id"] = mux.id
+    result["multiplex_name"] = mux.name
+    result["instance_name"] = mux.instance_name
+    result["adapter_num"] = mux.card
+    result["delivery_system"] = mux.delivery_system
+    result["freq"] = mux.freq
+    return result
 
 
 @router.get("/api/streams/play/{channel_id}")

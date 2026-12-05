@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Activity,
   Copy,
   Play,
   RefreshCw,
@@ -29,6 +30,7 @@ function formatFreq(freq, standard) {
 export default function DashboardView({
   telemetry,
   onPreviewStream,
+  onAnalyzeStream,
   onNotify,
   onNavigate,
 }) {
@@ -365,6 +367,15 @@ export default function DashboardView({
                             className="rounded border border-emerald-500/30 bg-emerald-500/10 p-1.5 text-emerald-300 transition hover:bg-emerald-500/25"
                           >
                             <Play className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {stream.unicast_enabled !== false && stream.http_url && (
+                          <button
+                            onClick={() => onAnalyzeStream?.(stream)}
+                            title="Analizador de Stream y PIDs (estilo Astra)"
+                            className="rounded border border-cyan-500/30 bg-cyan-500/10 p-1.5 text-cyan-300 transition hover:bg-cyan-500/25"
+                          >
+                            <Activity className="h-3.5 w-3.5" />
                           </button>
                         )}
                         <button

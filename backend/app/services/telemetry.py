@@ -403,6 +403,10 @@ class TelemetryManager:
                         failover_enabled=failover_enabled,
                         backup_url=backup_url,
                         active_source=active_source,
+                        pmt_pid=ch.get("pmt_pid"),
+                        pcr_pid=ch.get("pcr_pid"),
+                        pids_num=int(ch.get("pids_num", len(ch.get("pids", [])))),
+                        pids=list(ch.get("pids", [])),
                     )
                     streams.append(stream_obj.model_dump())
 

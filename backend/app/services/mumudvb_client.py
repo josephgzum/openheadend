@@ -67,14 +67,18 @@ def parse_signal_power_json(
     has_sync = bool(fe_status.get("has_sync", root.get("has_sync", has_lock)))
 
     # 2. Signal Strength (dBm and %)
-    raw_strength_obj = root.get("signal_strength", root.get("strength", root.get("strength_dbm")))
+    raw_strength_obj = None
+    for key in ("signal_strength", "strength", "strength_dbm", "rf_level", "signal_level", "dvb_strength", "strength_percent"):
+        if key in root and root.get(key) is not None:
+            raw_strength_obj = root.get(key)
+            break
     strength_scale = (
         str(raw_strength_obj.get("scale", "")).lower()
         if isinstance(raw_strength_obj, dict)
         else ""
     )
     raw_strength = _to_float(raw_strength_obj)
-    explicit_dbm = _to_float(root.get("strength_dbm", payload.get("strength_dbm")))
+    explicit_dbm = _to_float(root.get("strength_dbm", root.get("rf_level", payload.get("strength_dbm"))))
 
     signal_dbm: Optional[float] = None
     signal_percent = 0
@@ -192,6 +196,37 @@ def parse_channels_list_json(payload: Any) -> List[Dict[str, Any]]:
             udp_ip = ""
         udp_port = _to_int(ch.get("port_multicast", ch.get("port", 0)))
 
+        # Normalize PID list from MuMuDVB 2.1.0 (array of dicts OR dict {pmt, pcr, video, audio...})
+        raw_pids = ch.get("pids")
+        normalized_pids: List[Dict[str, Any]] = []
+        if isinstance(raw_pids, list):
+            for p in raw_pids:
+                if isinstance(p, dict):
+                    pid_num = _to_int(p.get("number", p.get("pid", 0)))
+                    if pid_num > 0:
+                        normalized_pids.append(
+                            {
+                                "pid": pid_num,
+                                "type": str(p.get("type") or p.get("stream_type") or "Unknown"),
+                                "language": str(p.get("language") or p.get("lang") or "").strip(),
+                            }
+                        )
+        elif isinstance(raw_pids, dict):
+            if raw_pids.get("video"):
+                normalized_pids.append({"pid": _to_int(raw_pids["video"]), "type": "Video", "language": ""})
+            for aud in raw_pids.get("audio", []) if isinstance(raw_pids.get("audio"), list) else []:
+                if isinstance(aud, dict) and aud.get("pid"):
+                    normalized_pids.append(
+                        {
+                            "pid": _to_int(aud["pid"]),
+                            "type": str(aud.get("type") or "Audio"),
+                            "language": str(aud.get("lang") or aud.get("language") or ""),
+                        }
+                    )
+
+        pmt_pid = _to_int(ch.get("pmt_pid", raw_pids.get("pmt") if isinstance(raw_pids, dict) else 0))
+        pcr_pid = _to_int(ch.get("pcr_pid", raw_pids.get("pcr") if isinstance(raw_pids, dict) else 0))
+
         channels.append(
             {
                 "number": _to_int(ch.get("number", idx), idx),
@@ -207,6 +242,10 @@ def parse_channels_list_json(payload: Any) -> List[Dict[str, Any]]:
                 "udp_ip": udp_ip,
                 "udp_port": udp_port if udp_port > 0 else None,
                 "unicast_port": _to_int(ch.get("unicast_port", 0)),
+                "pmt_pid": pmt_pid if pmt_pid > 0 else None,
+                "pcr_pid": pcr_pid if pcr_pid > 0 else None,
+                "pids_num": _to_int(ch.get("pids_num", len(normalized_pids))),
+                "pids": normalized_pids,
             }
         )
     return channels
@@ -228,6 +267,31 @@ def parse_playlist_m3u(content: str) -> List[Dict[str, Any]]:
             items.append({"name": current_name or f"SID {sid}", "sid": sid, "url": line})
             current_name = ""
     return items
+
+
+async def fetch_raw_mumudvb_diagnostics(
+    port_http: int,
+    host: str = "127.0.0.1",
+) -> Dict[str, Any]:
+    """Fetch raw JSON payloads from MuMuDVB 2.1.0 for deep inspection and RF calibration."""
+    base_url = f"http://{host}:{port_http}"
+    timeout = httpx.Timeout(settings.MUMUDVB_HTTP_TIMEOUT_SEC)
+    raw_signal: Any = None
+    raw_channels: Any = None
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        try:
+            r = await client.get(f"{base_url}/monitor/signal_power.json")
+            if r.status_code == 200:
+                raw_signal = r.json()
+        except Exception as exc:
+            raw_signal = {"error": str(exc)}
+        try:
+            r = await client.get(f"{base_url}/channels_list.json")
+            if r.status_code == 200:
+                raw_channels = r.json()
+        except Exception as exc:
+            raw_channels = {"error": str(exc)}
+    return {"signal_power_raw": raw_signal, "channels_list_raw": raw_channels}
 
 
 async def fetch_mumudvb_instance_metrics(

@@ -11,6 +11,7 @@ import PlaylistView from './components/PlaylistView.jsx';
 import BackupView from './components/BackupView.jsx';
 import LogsView from './components/LogsView.jsx';
 import StreamPlayerModal from './components/StreamPlayerModal.jsx';
+import StreamAnalyzeModal from './components/StreamAnalyzeModal.jsx';
 
 export default function App() {
   const [user, setUser] = useState(() => (getToken() ? getStoredUser() : null));
@@ -18,6 +19,7 @@ export default function App() {
   const [telemetry, setTelemetry] = useState(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [previewStream, setPreviewStream] = useState(null);
+  const [analyzeStream, setAnalyzeStream] = useState(null);
   const [toast, setToast] = useState(null);
   const [passwordModal, setPasswordModal] = useState(false);
   const [pwForm, setPwForm] = useState({ current: '', next: '' });
@@ -156,6 +158,7 @@ export default function App() {
           <DashboardView
             telemetry={telemetry}
             onPreviewStream={setPreviewStream}
+            onAnalyzeStream={setAnalyzeStream}
             onNotify={notify}
             onNavigate={setActiveTab}
           />
@@ -173,6 +176,15 @@ export default function App() {
         <StreamPlayerModal
           stream={previewStream}
           onClose={() => setPreviewStream(null)}
+          onNotify={notify}
+        />
+      )}
+
+      {/* Astra-style Stream & PID Analyzer */}
+      {analyzeStream && (
+        <StreamAnalyzeModal
+          stream={analyzeStream}
+          onClose={() => setAnalyzeStream(null)}
           onNotify={notify}
         />
       )}

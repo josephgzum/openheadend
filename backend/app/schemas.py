@@ -285,6 +285,10 @@ class LiveStreamOut(BaseModel):
     failover_enabled: bool = False
     backup_url: str = ""
     active_source: str = "primary"  # primary | backup
+    pmt_pid: Optional[int] = None
+    pcr_pid: Optional[int] = None
+    pids_num: int = 0
+    pids: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class SystemStatsOut(BaseModel):
