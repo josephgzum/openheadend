@@ -250,21 +250,47 @@ export default function DashboardView({
                     </td>
 
                     <td className="px-3 py-2.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-slate-100">{stream.name}</span>
-                        {stream.scrambled && (
-                          <span
-                            title="Canal cifrado (CA)"
-                            className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] text-amber-300"
-                          >
-                            <Lock className="h-2.5 w-2.5" /> CA
-                          </span>
+                      <div className="flex items-center gap-2">
+                        {stream.tvg_logo && (
+                          <img
+                            src={stream.tvg_logo}
+                            alt=""
+                            className="h-6 w-6 shrink-0 rounded border border-slate-700 bg-slate-900 object-contain p-0.5"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                          />
                         )}
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-slate-400">
-                        <span>SID: {stream.sid}</span>
-                        {stream.lcn != null && <span>• LCN {stream.lcn}</span>}
-                        <span>• {stream.multiplex_name}</span>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-100">{stream.name}</span>
+                            {stream.scrambled && (
+                              <span
+                                title="Canal cifrado (CA)"
+                                className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] text-amber-300"
+                              >
+                                <Lock className="h-2.5 w-2.5" /> CA
+                              </span>
+                            )}
+                            {stream.failover_enabled && stream.backup_url && (
+                              <span
+                                title={`Respaldo: ${stream.backup_url}`}
+                                className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
+                                  stream.active_source === 'backup'
+                                    ? 'bg-amber-500/20 text-amber-300'
+                                    : 'bg-cyan-500/15 text-cyan-300'
+                                }`}
+                              >
+                                {stream.active_source === 'backup' ? 'EN BACKUP' : 'FAILOVER'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-slate-400">
+                            <span>SID: {stream.sid}</span>
+                            {stream.lcn != null && <span>• LCN {stream.lcn}</span>}
+                            <span>• {stream.group_title || stream.multiplex_name}</span>
+                          </div>
+                        </div>
                       </div>
                     </td>
 

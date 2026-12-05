@@ -64,6 +64,12 @@ def _run_sqlite_migrations() -> None:
         ("multiplexes", "dvr_buffer_size", "INTEGER NOT NULL DEFAULT 4096"),
         ("multiplexes", "timeout_no_diff", "INTEGER NOT NULL DEFAULT 60"),
         ("multiplexes", "sap", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("channels", "custom_name", "VARCHAR(128) NOT NULL DEFAULT ''"),
+        ("channels", "group_title", "VARCHAR(128) NOT NULL DEFAULT ''"),
+        ("channels", "tvg_logo", "VARCHAR(512) NOT NULL DEFAULT ''"),
+        ("channels", "sort_order", "INTEGER NOT NULL DEFAULT 0"),
+        ("channels", "failover_enabled", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("channels", "backup_url", "VARCHAR(512) NOT NULL DEFAULT ''"),
     ]
     with engine.begin() as conn:
         for table, column, col_def in migrations:

@@ -1,19 +1,42 @@
-"""Live streams telemetry, CORS-safe MPEG-TS browser proxy, and Master M3U playlist."""
+"""Live streams telemetry, failover HTTP Play, channel M3U customization, and Master M3U."""
 
-from typing import Optional
+import secrets
+from typing import List, Optional
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
+from app.config import settings
 from app.database import get_db
-from app.models import Multiplex, User
+from app.models import Channel, Multiplex, User
+from app.schemas import (
+    ChannelMetadataOut,
+    ChannelMetadataUpdateRequest,
+    HttpPlaySecuritySettings,
+)
+from app.services.dvb_hardware import get_primary_server_ip
+from app.services.failover import failover_tracker, stream_with_failover
+from app.services.http_play_security import (
+    get_http_play_security,
+    save_http_play_security,
+    verify_http_play_access,
+)
 from app.services.playlist import build_master_m3u
 from app.services.telemetry import telemetry_manager
 
 router = APIRouter(tags=["streams"])
+
+
+def _is_primary_healthy(multiplex_id: int, sid: int) -> bool:
+    snap = telemetry_manager.get_latest_snapshot()
+    if not snap:
+        return True
+    for st in snap.get("streams", []):
+        if st.get("multiplex_id") == multiplex_id and st.get("sid") == sid:
+            return st.get("status") == "ON_AIR"
+    return True
 
 
 @router.get("/api/streams/telemetry")
@@ -24,6 +47,45 @@ async def get_telemetry_snapshot(_user: User = Depends(get_current_user)) -> dic
     return snap
 
 
+@router.get("/api/streams/play/{channel_id}")
+async def play_channel_with_failover(
+    channel_id: int,
+    request: Request,
+    key: Optional[str] = Query(default=None),
+    token: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """Protected HTTP Play endpoint with automatic Primary -> Backup MPEG-TS failover."""
+    verify_http_play_access(request, db, key_param=key, token_param=token)
+
+    ch = db.query(Channel).filter(Channel.id == channel_id).first()
+    if not ch or not ch.enabled:
+        raise HTTPException(status_code=404, detail="Canal no encontrado o deshabilitado.")
+
+    mux = ch.multiplex
+    primary_url = f"http://127.0.0.1:{mux.port_http}/bysid/{ch.sid}" if (mux and mux.unicast) else ""
+    has_backup = bool(ch.failover_enabled and ch.backup_url)
+    if not primary_url and not has_backup:
+        raise HTTPException(status_code=404, detail="Este canal no tiene salida HTTP ni respaldo configurado.")
+
+    healthy_hint = _is_primary_healthy(mux.id, ch.sid) if mux else False
+
+    return StreamingResponse(
+        stream_with_failover(
+            primary_url=primary_url,
+            backup_url=ch.backup_url or "",
+            failover_enabled=bool(ch.failover_enabled),
+            channel_id=ch.id,
+            primary_healthy_hint=healthy_hint,
+        ),
+        media_type="video/mp2t",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @router.get("/api/streams/proxy/{mux_id}/{sid}")
 async def proxy_mpegts_stream(
     mux_id: int,
@@ -31,24 +93,27 @@ async def proxy_mpegts_stream(
     _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
-    """Proxy MuMuDVB HTTP Unicast MPEG-TS stream so browser mpegts.js works without CORS issues."""
+    """CORS-safe MPEG-TS proxy for the integrated browser player (also honors channel failover)."""
     mux = db.query(Multiplex).filter(Multiplex.id == mux_id).first()
-    if not mux or not mux.unicast:
+    if not mux:
+        raise HTTPException(status_code=404, detail="Múltiplex no encontrado.")
+
+    ch = db.query(Channel).filter(Channel.multiplex_id == mux_id, Channel.sid == sid).first()
+    primary_url = f"http://127.0.0.1:{mux.port_http}/bysid/{sid}" if mux.unicast else ""
+    failover_enabled = bool(ch and ch.failover_enabled)
+    backup_url = (ch.backup_url or "") if ch else ""
+
+    if not primary_url and not (failover_enabled and backup_url):
         raise HTTPException(status_code=404, detail="Stream HTTP no disponible para este múltiplex.")
 
-    upstream_url = f"http://127.0.0.1:{mux.port_http}/bysid/{sid}"
-
-    async def _stream_generator():
-        timeout = httpx.Timeout(connect=5.0, read=15.0, write=5.0, pool=5.0)
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            async with client.stream("GET", upstream_url) as resp:
-                if resp.status_code != 200:
-                    return
-                async for chunk in resp.aiter_bytes(chunk_size=188 * 128):
-                    yield chunk
-
     return StreamingResponse(
-        _stream_generator(),
+        stream_with_failover(
+            primary_url=primary_url,
+            backup_url=backup_url,
+            failover_enabled=failover_enabled,
+            channel_id=ch.id if ch else None,
+            primary_healthy_hint=_is_primary_healthy(mux_id, sid),
+        ),
         media_type="video/mp2t",
         headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -60,21 +125,175 @@ async def proxy_mpegts_stream(
 @router.get("/api/playlist/master.m3u", response_class=PlainTextResponse)
 def get_master_playlist(
     request: Request,
-    mode: str = Query(default="http", pattern="^(http|udp)$"),
+    mode: str = Query(default="play", pattern="^(play|http|udp)$"),
     online: bool = Query(default=False),
     ip: Optional[str] = Query(default=None),
+    key: Optional[str] = Query(default=None),
+    token: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
 ) -> PlainTextResponse:
     """Master consolidated M3U playlist ready for XUI, Xtream UI, Flussonic, or VLC."""
-    host_ip = ip
-    if not host_ip:
-        req_host = request.headers.get("host", "").split(":")[0].strip()
-        if req_host and req_host not in ("localhost", "127.0.0.1"):
-            host_ip = req_host
+    verify_http_play_access(request, db, key_param=key, token_param=token)
 
-    m3u_text = build_master_m3u(db=db, host_ip=host_ip, mode=mode, only_online=online)
+    host_header = request.headers.get("host", "").strip()
+    host_ip = ip
+    panel_port = settings.PORT
+    if host_header:
+        parts = host_header.split(":")
+        req_host = parts[0].strip()
+        if not host_ip and req_host and req_host not in ("localhost", "127.0.0.1"):
+            host_ip = req_host
+        if len(parts) > 1 and parts[1].isdigit():
+            panel_port = int(parts[1])
+
+    m3u_text = build_master_m3u(
+        db=db,
+        host_ip=host_ip,
+        panel_port=panel_port,
+        mode=mode,
+        only_online=online,
+    )
     return PlainTextResponse(
         content=m3u_text,
         media_type="audio/x-mpegurl; charset=utf-8",
         headers={"Content-Disposition": 'inline; filename="openheadend_master.m3u"'},
     )
+
+
+# --- Channel M3U Customization & Failover Configuration ---
+
+@router.get("/api/channels", response_model=List[ChannelMetadataOut])
+def list_channels_metadata(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> List[ChannelMetadataOut]:
+    server_ip = get_primary_server_ip()
+    sec = get_http_play_security(db)
+    key_suffix = f"?key={sec.token}" if (sec.token_enabled and sec.token) else ""
+
+    rows = (
+        db.query(Channel)
+        .join(Multiplex, Channel.multiplex_id == Multiplex.id)
+        .order_by(Channel.sort_order.asc(), Multiplex.card.asc(), Channel.sid.asc())
+        .all()
+    )
+    out: List[ChannelMetadataOut] = []
+    for ch in rows:
+        mux = ch.multiplex
+        out.append(
+            ChannelMetadataOut(
+                id=ch.id,
+                multiplex_id=mux.id,
+                multiplex_name=mux.name,
+                instance_name=mux.instance_name,
+                adapter_num=mux.card,
+                sid=ch.sid,
+                number=ch.number,
+                lcn=ch.lcn,
+                name=ch.name,
+                custom_name=ch.custom_name or "",
+                group_title=ch.group_title or "",
+                tvg_logo=ch.tvg_logo or "",
+                sort_order=ch.sort_order or 0,
+                enabled=bool(ch.enabled),
+                failover_enabled=bool(ch.failover_enabled),
+                backup_url=ch.backup_url or "",
+                active_source=failover_tracker.get_source(ch.id),
+                http_url=f"http://{server_ip}:{mux.port_http}/bysid/{ch.sid}" if mux.unicast else "",
+                play_url=f"http://{server_ip}:{settings.PORT}/api/streams/play/{ch.id}{key_suffix}",
+            )
+        )
+    return out
+
+
+@router.put("/api/channels/{channel_id}", response_model=ChannelMetadataOut)
+def update_channel_metadata(
+    channel_id: int,
+    payload: ChannelMetadataUpdateRequest,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChannelMetadataOut:
+    ch = db.query(Channel).filter(Channel.id == channel_id).first()
+    if not ch:
+        raise HTTPException(status_code=404, detail="Canal no encontrado.")
+
+    if payload.custom_name is not None:
+        ch.custom_name = payload.custom_name.strip()
+    if payload.group_title is not None:
+        ch.group_title = payload.group_title.strip()
+    if payload.tvg_logo is not None:
+        ch.tvg_logo = payload.tvg_logo.strip()
+    if payload.sort_order is not None:
+        ch.sort_order = payload.sort_order
+    if payload.enabled is not None:
+        ch.enabled = payload.enabled
+    if payload.failover_enabled is not None:
+        ch.failover_enabled = payload.failover_enabled
+    if payload.backup_url is not None:
+        burl = payload.backup_url.strip()
+        if burl and not burl.lower().startswith(("http://", "https://", "udp://")):
+            raise HTTPException(
+                status_code=400,
+                detail="La URL de respaldo debe comenzar con http://, https:// o udp://",
+            )
+        ch.backup_url = burl
+
+    db.commit()
+    db.refresh(ch)
+    mux = ch.multiplex
+    server_ip = get_primary_server_ip()
+    sec = get_http_play_security(db)
+    key_suffix = f"?key={sec.token}" if (sec.token_enabled and sec.token) else ""
+    return ChannelMetadataOut(
+        id=ch.id,
+        multiplex_id=mux.id,
+        multiplex_name=mux.name,
+        instance_name=mux.instance_name,
+        adapter_num=mux.card,
+        sid=ch.sid,
+        number=ch.number,
+        lcn=ch.lcn,
+        name=ch.name,
+        custom_name=ch.custom_name or "",
+        group_title=ch.group_title or "",
+        tvg_logo=ch.tvg_logo or "",
+        sort_order=ch.sort_order or 0,
+        enabled=bool(ch.enabled),
+        failover_enabled=bool(ch.failover_enabled),
+        backup_url=ch.backup_url or "",
+        active_source=failover_tracker.get_source(ch.id),
+        http_url=f"http://{server_ip}:{mux.port_http}/bysid/{ch.sid}" if mux.unicast else "",
+        play_url=f"http://{server_ip}:{settings.PORT}/api/streams/play/{ch.id}{key_suffix}",
+    )
+
+
+# --- HTTP Play Security Settings ---
+
+@router.get("/api/settings/http-play", response_model=HttpPlaySecuritySettings)
+def get_http_play_settings(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HttpPlaySecuritySettings:
+    return get_http_play_security(db)
+
+
+@router.put("/api/settings/http-play", response_model=HttpPlaySecuritySettings)
+def update_http_play_settings(
+    payload: HttpPlaySecuritySettings,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HttpPlaySecuritySettings:
+    try:
+        return save_http_play_security(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/settings/http-play/regenerate-token", response_model=HttpPlaySecuritySettings)
+def regenerate_http_play_token(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HttpPlaySecuritySettings:
+    current = get_http_play_security(db)
+    current.token = secrets.token_urlsafe(24)
+    return save_http_play_security(db, current)

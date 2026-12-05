@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Activity,
   Cpu,
+  DatabaseBackup,
   ListMusic,
   LogOut,
   Radio,
@@ -19,6 +20,7 @@ const NAV_ITEMS = [
   { id: 'scanner', label: 'Escáner dvbv5', icon: Radar },
   { id: 'multiplexes', label: 'Múltiplex / MuMuDVB', icon: Sliders },
   { id: 'playlist', label: 'Playlist M3U / IPTV', icon: ListMusic },
+  { id: 'backup', label: 'Backup / Migración', icon: DatabaseBackup },
   { id: 'logs', label: 'Logs en Vivo', icon: Terminal },
 ];
 

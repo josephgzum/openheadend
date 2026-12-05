@@ -59,24 +59,48 @@ if "psutil" not in sys.modules:
     fake_psutil.boot_time = lambda: 0.0
     sys.modules["psutil"] = fake_psutil
 
+if "fastapi" not in sys.modules:
+    fake_fa = types.ModuleType("fastapi")
+    fake_fa.HTTPException = Exception
+    fake_fa.Request = object
+    fake_fa.status = types.SimpleNamespace(HTTP_403_FORBIDDEN=403)
+    sys.modules["fastapi"] = fake_fa
+
+if "sqlalchemy.orm" not in sys.modules:
+    fake_sa = types.ModuleType("sqlalchemy")
+    fake_sa_orm = types.ModuleType("sqlalchemy.orm")
+    fake_sa_orm.Session = object
+    sys.modules["sqlalchemy"] = fake_sa
+    sys.modules["sqlalchemy.orm"] = fake_sa_orm
+
+if "app.auth" not in sys.modules:
+    fake_auth = types.ModuleType("app.auth")
+    fake_auth.decode_token = lambda _t: {}
+    sys.modules["app.auth"] = fake_auth
+
 if "app.database" not in sys.modules:
     try:
         import sqlalchemy  # noqa: F401
     except ImportError:
-        fake_db = types.ModuleType("app.database")
-        fake_db.SessionLocal = object
-        fake_db.Base = object
-        sys.modules["app.database"] = fake_db
-        fake_models = types.ModuleType("app.models")
-        fake_models.Adapter = object
-        fake_models.Channel = object
-        fake_models.Multiplex = object
-        fake_models.ScanJob = object
-        fake_models.ScanResult = object
-        sys.modules["app.models"] = fake_models
+        pass
+    fake_db = types.ModuleType("app.database")
+    fake_db.SessionLocal = object
+    fake_db.Base = object
+    sys.modules["app.database"] = fake_db
+    fake_models = types.ModuleType("app.models")
+    fake_models.Adapter = object
+    fake_models.AppSetting = object
+    fake_models.Channel = object
+    fake_models.Multiplex = object
+    fake_models.ScanJob = object
+    fake_models.ScanResult = object
+    sys.modules["app.models"] = fake_models
 
+from app.schemas import HttpPlaySecuritySettings
 from app.services.dvb_hardware import parse_dvb_fe_tool_output, parse_mumudvb_list_output
+from app.services.failover import FailoverTracker, parse_udp_url
 from app.services.frequency_plans import build_dvbv5_initial_file, frequency_to_isdbt_channel
+from app.services.http_play_security import check_access_rules, is_ip_allowed, validate_ip_whitelist
 from app.services.mumudvb_client import (
     parse_channels_list_json,
     parse_playlist_m3u,
@@ -406,6 +430,36 @@ class TestOpenHeadendParsers(unittest.TestCase):
         restart, stalled, _ = wd.evaluate("tuner0", "active", True, True, 4500.0, now=290.0)
         self.assertFalse(restart)
         self.assertEqual(stalled, 0.0)
+
+    def test_http_play_security_rules(self):
+        wl = validate_ip_whitelist(["127.0.0.1", "192.168.1.50", "10.10.0.0/24"])
+        self.assertEqual(wl, ["127.0.0.1", "192.168.1.50", "10.10.0.0/24"])
+        self.assertTrue(is_ip_allowed("192.168.1.50", wl))
+        self.assertTrue(is_ip_allowed("10.10.0.77", wl))
+        self.assertFalse(is_ip_allowed("192.168.2.10", wl))
+
+        sec = HttpPlaySecuritySettings(
+            token_enabled=True,
+            token="supersecret123",
+            ip_whitelist_enabled=True,
+            ip_whitelist=wl,
+        )
+        ok, _ = check_access_rules(sec, "192.168.1.50", "supersecret123")
+        self.assertTrue(ok)
+        ok_bad_ip, _ = check_access_rules(sec, "8.8.8.8", "supersecret123")
+        self.assertFalse(ok_bad_ip)
+        ok_bad_key, _ = check_access_rules(sec, "192.168.1.50", "wrong")
+        self.assertFalse(ok_bad_key)
+
+    def test_failover_udp_url_and_tracker(self):
+        host, port = parse_udp_url("udp://@239.100.0.1:10001")
+        self.assertEqual((host, port), ("239.100.0.1", 10001))
+        tracker = FailoverTracker()
+        self.assertEqual(tracker.get_source(42), "primary")
+        tracker.set_source(42, "backup")
+        self.assertEqual(tracker.get_source(42), "backup")
+        tracker.clear(42)
+        self.assertEqual(tracker.get_source(42), "primary")
 
 
 if __name__ == "__main__":

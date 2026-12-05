@@ -150,6 +150,13 @@ class Channel(Base):
     video_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
     audio_pids: Mapped[str] = mapped_column(String(128), default="")
     last_bitrate_kbps: Mapped[float] = mapped_column(Float, default=0.0)
+    # Custom M3U metadata & stream failover
+    custom_name: Mapped[str] = mapped_column(String(128), default="")
+    group_title: Mapped[str] = mapped_column(String(128), default="")
+    tvg_logo: Mapped[str] = mapped_column(String(512), default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    failover_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    backup_url: Mapped[str] = mapped_column(String(512), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
     multiplex: Mapped["Multiplex"] = relationship("Multiplex", back_populates="channels")
@@ -202,3 +209,13 @@ class ScanResult(Base):
     channel_label: Mapped[str] = mapped_column(String(32), default="")  # e.g. CH31
 
     job: Mapped["ScanJob"] = relationship("ScanJob", back_populates="results")
+
+
+class AppSetting(Base):
+    """Persistent key-value configuration (HTTP Play security token, IP whitelist, etc.)."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

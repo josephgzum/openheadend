@@ -14,6 +14,7 @@ from app.database import SessionLocal
 from app.models import Adapter, Channel, Multiplex
 from app.schemas import LiveStreamOut, SignalMetrics, SystemStatsOut
 from app.services.dvb_hardware import get_primary_server_ip
+from app.services.failover import failover_tracker
 from app.services.mumudvb_client import fetch_mumudvb_instance_metrics
 from app.services.systemd_manager import control_service, get_service_status
 
@@ -216,6 +217,7 @@ class TelemetryManager:
                     "enabled": m.enabled,
                     "stored_channels": [
                         {
+                            "id": c.id,
                             "sid": c.sid,
                             "number": c.number,
                             "lcn": c.lcn,
@@ -224,6 +226,12 @@ class TelemetryManager:
                             "scrambled": c.scrambled,
                             "udp_ip": c.udp_ip,
                             "udp_port": c.udp_port,
+                            "custom_name": c.custom_name or "",
+                            "group_title": c.group_title or "",
+                            "tvg_logo": c.tvg_logo or "",
+                            "sort_order": c.sort_order or 0,
+                            "failover_enabled": bool(c.failover_enabled),
+                            "backup_url": c.backup_url or "",
                         }
                         for c in m.channels
                     ],
@@ -279,15 +287,15 @@ class TelemetryManager:
                     active_mux_count += 1
 
                 # Persist newly discovered live channels so offline view preserves them
+                existing_by_sid = {
+                    c.sid: c
+                    for c in db.query(Channel).filter(Channel.multiplex_id == m["id"]).all()
+                }
                 if live_channels:
-                    existing = {
-                        c.sid: c
-                        for c in db.query(Channel).filter(Channel.multiplex_id == m["id"]).all()
-                    }
                     for ch in live_channels:
                         sid = ch["sid"]
-                        if sid in existing:
-                            row = existing[sid]
+                        if sid in existing_by_sid:
+                            row = existing_by_sid[sid]
                             row.name = ch["name"]
                             row.number = ch["number"]
                             row.lcn = ch["lcn"]
@@ -298,21 +306,22 @@ class TelemetryManager:
                             row.http_path = f"/bysid/{sid}"
                             row.last_bitrate_kbps = ch["bitrate_kbps"]
                         else:
-                            db.add(
-                                Channel(
-                                    multiplex_id=m["id"],
-                                    sid=sid,
-                                    number=ch["number"],
-                                    lcn=ch["lcn"],
-                                    name=ch["name"],
-                                    service_type=ch["service_type"],
-                                    scrambled=ch["scrambled"],
-                                    udp_ip=ch["udp_ip"],
-                                    udp_port=ch["udp_port"],
-                                    http_path=f"/bysid/{sid}",
-                                    last_bitrate_kbps=ch["bitrate_kbps"],
-                                )
+                            row = Channel(
+                                multiplex_id=m["id"],
+                                sid=sid,
+                                number=ch["number"],
+                                lcn=ch["lcn"],
+                                name=ch["name"],
+                                service_type=ch["service_type"],
+                                scrambled=ch["scrambled"],
+                                udp_ip=ch["udp_ip"],
+                                udp_port=ch["udp_port"],
+                                http_path=f"/bysid/{sid}",
+                                last_bitrate_kbps=ch["bitrate_kbps"],
                             )
+                            db.add(row)
+                            db.flush()
+                            existing_by_sid[sid] = row
                     db.commit()
 
                 # Choose live channels if reachable, else fallback to stored channels
@@ -321,6 +330,7 @@ class TelemetryManager:
                 mux_bitrate_kbps = 0.0
                 for ch in effective_channels:
                     sid = ch["sid"]
+                    db_ch = existing_by_sid.get(sid)
                     is_live = bool(live_channels)
                     bitrate = float(ch.get("bitrate_kbps", 0.0)) if is_live else 0.0
                     is_up = bool(ch.get("is_up", False)) if is_live else False
@@ -341,8 +351,18 @@ class TelemetryManager:
                     mux_bitrate_kbps += bitrate
                     total_stream_kbps += bitrate
 
+                    ch_id = db_ch.id if db_ch else ch.get("id")
+                    custom_name = (db_ch.custom_name or "") if db_ch else ch.get("custom_name", "")
+                    group_title = (db_ch.group_title or "") if db_ch else ch.get("group_title", "")
+                    tvg_logo = (db_ch.tvg_logo or "") if db_ch else ch.get("tvg_logo", "")
+                    sort_order = (db_ch.sort_order or 0) if db_ch else int(ch.get("sort_order", 0))
+                    failover_enabled = bool(db_ch.failover_enabled) if db_ch else bool(ch.get("failover_enabled", False))
+                    backup_url = (db_ch.backup_url or "") if db_ch else ch.get("backup_url", "")
+                    active_source = failover_tracker.get_source(ch_id) if ch_id else "primary"
+
                     http_url = f"http://{server_ip}:{m['port_http']}/bysid/{sid}" if m["unicast"] else ""
-                    proxy_url = f"/api/streams/proxy/{m['id']}/{sid}" if m["unicast"] else ""
+                    play_url = f"http://{server_ip}:{settings.PORT}/api/streams/play/{ch_id}" if ch_id else ""
+                    proxy_url = f"/api/streams/proxy/{m['id']}/{sid}" if (m["unicast"] or (failover_enabled and backup_url)) else ""
                     # Only expose UDP/Multicast URL when multicast output is explicitly enabled on this tuner
                     udp_ip = (ch.get("udp_ip") or "") if m["multicast_enabled"] else ""
                     udp_port = ch.get("udp_port") if m["multicast_enabled"] else None
@@ -360,7 +380,7 @@ class TelemetryManager:
                         sid=sid,
                         number=int(ch.get("number", 0)),
                         lcn=ch.get("lcn"),
-                        name=ch["name"],
+                        name=custom_name or ch["name"],
                         service_type=ch.get("service_type", "TV"),
                         scrambled=bool(ch.get("scrambled", False)),
                         status=stream_status,
@@ -372,8 +392,17 @@ class TelemetryManager:
                         unicast_enabled=bool(m["unicast"]),
                         multicast_enabled=bool(m["multicast_enabled"]),
                         http_url=http_url,
+                        play_url=play_url,
                         proxy_url=proxy_url,
                         udp_url=udp_url,
+                        channel_id=ch_id,
+                        custom_name=custom_name,
+                        group_title=group_title,
+                        tvg_logo=tvg_logo,
+                        sort_order=sort_order,
+                        failover_enabled=failover_enabled,
+                        backup_url=backup_url,
+                        active_source=active_source,
                     )
                     streams.append(stream_obj.model_dump())
 

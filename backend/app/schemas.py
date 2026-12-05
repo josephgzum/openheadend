@@ -274,8 +274,17 @@ class LiveStreamOut(BaseModel):
     unicast_enabled: bool = True
     multicast_enabled: bool = False
     http_url: str = ""
+    play_url: str = ""
     proxy_url: str = ""
     udp_url: str = ""
+    channel_id: Optional[int] = None
+    custom_name: str = ""
+    group_title: str = ""
+    tvg_logo: str = ""
+    sort_order: int = 0
+    failover_enabled: bool = False
+    backup_url: str = ""
+    active_source: str = "primary"  # primary | backup
 
 
 class SystemStatsOut(BaseModel):
@@ -295,3 +304,50 @@ class TelemetrySnapshot(BaseModel):
     summary: Dict[str, Any]
     multiplexes: List[Dict[str, Any]]
     streams: List[LiveStreamOut]
+
+
+# --- Channel Customization, Failover, HTTP Play Security & Backup ---
+
+class ChannelMetadataUpdateRequest(BaseModel):
+    custom_name: Optional[str] = Field(default=None, max_length=128)
+    group_title: Optional[str] = Field(default=None, max_length=128)
+    tvg_logo: Optional[str] = Field(default=None, max_length=512)
+    sort_order: Optional[int] = Field(default=None, ge=0, le=99999)
+    enabled: Optional[bool] = None
+    failover_enabled: Optional[bool] = None
+    backup_url: Optional[str] = Field(default=None, max_length=512)
+
+
+class ChannelMetadataOut(BaseModel):
+    id: int
+    multiplex_id: int
+    multiplex_name: str
+    instance_name: str
+    adapter_num: int
+    sid: int
+    number: int
+    lcn: Optional[int] = None
+    name: str
+    custom_name: str = ""
+    group_title: str = ""
+    tvg_logo: str = ""
+    sort_order: int = 0
+    enabled: bool = True
+    failover_enabled: bool = False
+    backup_url: str = ""
+    active_source: str = "primary"
+    http_url: str = ""
+    play_url: str = ""
+
+
+class HttpPlaySecuritySettings(BaseModel):
+    token_enabled: bool = False
+    token: str = Field(default="", max_length=128)
+    ip_whitelist_enabled: bool = False
+    ip_whitelist: List[str] = Field(default_factory=list)
+
+
+class BackupImportRequest(BaseModel):
+    backup: Dict[str, Any]
+    write_configs: bool = True
+    restart_services: bool = False

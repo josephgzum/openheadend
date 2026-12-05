@@ -187,10 +187,30 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // Streams & Logs
+  // Streams, Channels, HTTP Play Security & Logs
   getTelemetry: () => apiRequest('/api/streams/telemetry'),
-  getMasterPlaylist: (mode = 'http', online = false) =>
+  getMasterPlaylist: (mode = 'play', online = false) =>
     apiRequest(`/api/playlist/master.m3u?mode=${mode}&online=${online}`),
+  listChannels: () => apiRequest('/api/channels'),
+  updateChannel: (channelId, payload) =>
+    apiRequest(`/api/channels/${channelId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getHttpPlaySettings: () => apiRequest('/api/settings/http-play'),
+  updateHttpPlaySettings: (payload) =>
+    apiRequest('/api/settings/http-play', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  regenerateHttpPlayToken: () =>
+    apiRequest('/api/settings/http-play/regenerate-token', { method: 'POST' }),
+  exportBackup: () => apiRequest('/api/backup/export'),
+  importBackup: (payload) =>
+    apiRequest('/api/backup/import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getLogs: (instance, lines = 200, level = 'ALL') =>
     apiRequest(`/api/logs/${instance}?lines=${lines}&level=${level}`),
 };

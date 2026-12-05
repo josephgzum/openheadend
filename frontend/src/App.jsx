@@ -8,6 +8,7 @@ import AdaptersView from './components/AdaptersView.jsx';
 import ScannerView from './components/ScannerView.jsx';
 import MultiplexesView from './components/MultiplexesView.jsx';
 import PlaylistView from './components/PlaylistView.jsx';
+import BackupView from './components/BackupView.jsx';
 import LogsView from './components/LogsView.jsx';
 import StreamPlayerModal from './components/StreamPlayerModal.jsx';
 
@@ -163,6 +164,7 @@ export default function App() {
         {activeTab === 'scanner' && <ScannerView onNotify={notify} onNavigate={setActiveTab} />}
         {activeTab === 'multiplexes' && <MultiplexesView onNotify={notify} />}
         {activeTab === 'playlist' && <PlaylistView telemetry={telemetry} onNotify={notify} />}
+        {activeTab === 'backup' && <BackupView onNotify={notify} />}
         {activeTab === 'logs' && <LogsView telemetry={telemetry} />}
       </main>
 
