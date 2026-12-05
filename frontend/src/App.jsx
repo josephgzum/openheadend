@@ -8,10 +8,12 @@ import AdaptersView from './components/AdaptersView.jsx';
 import ScannerView from './components/ScannerView.jsx';
 import MultiplexesView from './components/MultiplexesView.jsx';
 import PlaylistView from './components/PlaylistView.jsx';
+import AlertsView from './components/AlertsView.jsx';
 import BackupView from './components/BackupView.jsx';
 import LogsView from './components/LogsView.jsx';
 import StreamPlayerModal from './components/StreamPlayerModal.jsx';
 import StreamAnalyzeModal from './components/StreamAnalyzeModal.jsx';
+import TunerHistoryModal from './components/TunerHistoryModal.jsx';
 
 export default function App() {
   const [user, setUser] = useState(() => (getToken() ? getStoredUser() : null));
@@ -20,6 +22,7 @@ export default function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [previewStream, setPreviewStream] = useState(null);
   const [analyzeStream, setAnalyzeStream] = useState(null);
+  const [historyMux, setHistoryMux] = useState(null);
   const [toast, setToast] = useState(null);
   const [passwordModal, setPasswordModal] = useState(false);
   const [pwForm, setPwForm] = useState({ current: '', next: '' });
@@ -159,6 +162,7 @@ export default function App() {
             telemetry={telemetry}
             onPreviewStream={setPreviewStream}
             onAnalyzeStream={setAnalyzeStream}
+            onShowHistory={setHistoryMux}
             onNotify={notify}
             onNavigate={setActiveTab}
           />
@@ -167,6 +171,7 @@ export default function App() {
         {activeTab === 'scanner' && <ScannerView onNotify={notify} onNavigate={setActiveTab} />}
         {activeTab === 'multiplexes' && <MultiplexesView onNotify={notify} />}
         {activeTab === 'playlist' && <PlaylistView telemetry={telemetry} onNotify={notify} />}
+        {activeTab === 'alerts' && <AlertsView telemetry={telemetry} onNotify={notify} />}
         {activeTab === 'backup' && <BackupView onNotify={notify} />}
         {activeTab === 'logs' && <LogsView telemetry={telemetry} />}
       </main>
@@ -186,6 +191,14 @@ export default function App() {
           stream={analyzeStream}
           onClose={() => setAnalyzeStream(null)}
           onNotify={notify}
+        />
+      )}
+
+      {/* 24h RF & Bitrate History Chart Modal */}
+      {historyMux && (
+        <TunerHistoryModal
+          multiplex={historyMux}
+          onClose={() => setHistoryMux(null)}
         />
       )}
 

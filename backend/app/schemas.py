@@ -310,6 +310,39 @@ class TelemetrySnapshot(BaseModel):
     streams: List[LiveStreamOut]
 
 
+# --- Alerts (Telegram & Webhooks) ---
+
+class AlertSettings(BaseModel):
+    enabled: bool = False
+    telegram_enabled: bool = False
+    telegram_bot_token: str = Field(default="", max_length=256)
+    telegram_chat_id: str = Field(default="", max_length=128)
+    webhook_enabled: bool = False
+    webhook_url: str = Field(default="", max_length=512)
+    min_cnr_db: float = Field(default=15.0, ge=0.0, le=45.0)
+    max_cc_errors: int = Field(default=10, ge=1, le=100000)
+    cooldown_seconds: int = Field(default=300, ge=15, le=86400)
+    alert_on_signal_loss: bool = True
+    alert_on_low_cnr: bool = True
+    alert_on_cc_spike: bool = True
+    alert_on_watchdog_restart: bool = True
+    alert_on_recovery: bool = True
+
+
+class AlertEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    severity: str
+    event_type: str
+    instance_name: str
+    title: str
+    message: str
+    delivered_telegram: bool
+    delivered_webhook: bool
+    created_at: datetime
+
+
 # --- Channel Customization, Failover, HTTP Play Security & Backup ---
 
 class ChannelMetadataUpdateRequest(BaseModel):

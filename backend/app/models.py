@@ -212,10 +212,43 @@ class ScanResult(Base):
 
 
 class AppSetting(Base):
-    """Persistent key-value configuration (HTTP Play security token, IP whitelist, etc.)."""
+    """Persistent key-value configuration (HTTP Play security token, IP whitelist, alerts, etc.)."""
 
     __tablename__ = "app_settings"
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(Text, default="", nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class AlertEvent(Base):
+    """Persisted history of NOC alert notifications (signal loss, low C/N, CC spike, watchdog)."""
+
+    __tablename__ = "alert_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    severity: Mapped[str] = mapped_column(String(16), default="warning")  # info | warning | critical | recovery
+    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    instance_name: Mapped[str] = mapped_column(String(64), default="", index=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    message: Mapped[str] = mapped_column(Text, default="")
+    delivered_telegram: Mapped[bool] = mapped_column(Boolean, default=False)
+    delivered_webhook: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class TunerMetricSample(Base):
+    """24-hour rolling telemetry history sampled every 30s per multiplex."""
+
+    __tablename__ = "tuner_metric_samples"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    multiplex_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    instance_name: Mapped[str] = mapped_column(String(64), default="")
+    has_lock: Mapped[bool] = mapped_column(Boolean, default=False)
+    cnr_db: Mapped[float | None] = mapped_column(Float, nullable=True)
+    signal_dbm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    bitrate_kbps: Mapped[float] = mapped_column(Float, default=0.0)
+    cc_errors: Mapped[int] = mapped_column(Integer, default=0)
+    on_air_channels: Mapped[int] = mapped_column(Integer, default=0)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)

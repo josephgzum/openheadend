@@ -12,6 +12,7 @@ from app.config import settings
 from app.database import SessionLocal, init_db
 from app.routers import (
     adapters_router,
+    alerts_router,
     auth_router,
     backup_router,
     logs_router,
@@ -61,6 +62,7 @@ app.include_router(adapters_router.router)
 app.include_router(multiplexes_router.router)
 app.include_router(scanner_router.router)
 app.include_router(streams_router.router)
+app.include_router(alerts_router.router)
 app.include_router(backup_router.router)
 app.include_router(logs_router.router)
 app.include_router(ws_router.router)

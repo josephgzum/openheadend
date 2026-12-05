@@ -213,6 +213,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  getAlertSettings: () => apiRequest('/api/alerts/settings'),
+  updateAlertSettings: (payload) =>
+    apiRequest('/api/alerts/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  sendTestAlert: () => apiRequest('/api/alerts/test', { method: 'POST' }),
+  listAlertEvents: (limit = 80) => apiRequest(`/api/alerts/events?limit=${limit}`),
+  clearAlertEvents: () => apiRequest('/api/alerts/events', { method: 'DELETE' }),
+  getMultiplexHistory: (muxId, hours = 24) =>
+    apiRequest(`/api/metrics/history/${muxId}?hours=${hours}`),
   getLogs: (instance, lines = 200, level = 'ALL') =>
     apiRequest(`/api/logs/${instance}?lines=${lines}&level=${level}`),
 };

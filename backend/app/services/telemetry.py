@@ -13,8 +13,10 @@ from app.config import settings
 from app.database import SessionLocal
 from app.models import Adapter, Channel, Multiplex
 from app.schemas import LiveStreamOut, SignalMetrics, SystemStatsOut
+from app.services.alerts import alert_manager
 from app.services.dvb_hardware import get_primary_server_ip
 from app.services.failover import failover_tracker
+from app.services.metrics_history import metrics_history
 from app.services.mumudvb_client import fetch_mumudvb_instance_metrics
 from app.services.systemd_manager import control_service, get_service_status
 
@@ -270,6 +272,7 @@ class TelemetryManager:
         # Sync newly discovered channels into SQLite and build unified stream list
         streams: List[Dict[str, Any]] = []
         mux_summaries: List[Dict[str, Any]] = []
+        history_rows: List[Dict[str, Any]] = []
         active_mux_count = 0
         on_air_channels = 0
         total_stream_kbps = 0.0
@@ -328,6 +331,8 @@ class TelemetryManager:
                 effective_channels = live_channels if live_channels else m["stored_channels"]
 
                 mux_bitrate_kbps = 0.0
+                mux_cc_errors = 0
+                mux_on_air = 0
                 for ch in effective_channels:
                     sid = ch["sid"]
                     db_ch = existing_by_sid.get(sid)
@@ -341,6 +346,7 @@ class TelemetryManager:
                     if svc_status == "active" and reachable and signal.has_lock and (is_up or bitrate > 0):
                         stream_status = "ON_AIR"
                         on_air_channels += 1
+                        mux_on_air += 1
                     elif svc_status == "activating" or (svc_status == "active" and reachable and not signal.has_lock):
                         stream_status = "TUNING"
                     elif svc_status == "failed" or (svc_status == "active" and not reachable):
@@ -349,6 +355,7 @@ class TelemetryManager:
                         stream_status = "OFFLINE"
 
                     mux_bitrate_kbps += bitrate
+                    mux_cc_errors += cc_errors
                     total_stream_kbps += bitrate
 
                     ch_id = db_ch.id if db_ch else ch.get("id")
@@ -426,6 +433,32 @@ class TelemetryManager:
                     )
                     asyncio.create_task(self._watchdog_restart_instance(m["instance_name"], wd_reason))
 
+                # Evaluate NOC Alerts (signal loss, low C/N, CC spike, recovery)
+                alert_manager.process_telemetry_multiplex(
+                    instance_name=m["instance_name"],
+                    mux_name=m["name"],
+                    service_status=svc_status,
+                    reachable=reachable,
+                    has_lock=signal.has_lock,
+                    cnr_db=signal.cnr_db,
+                    total_bitrate_kbps=mux_bitrate_kbps,
+                    cc_errors_total=mux_cc_errors,
+                )
+
+                history_rows.append(
+                    {
+                        "id": m["id"],
+                        "instance_name": m["instance_name"],
+                        "has_lock": signal.has_lock,
+                        "cnr_db": signal.cnr_db,
+                        "signal_dbm": signal.signal_dbm,
+                        "total_bitrate_kbps": mux_bitrate_kbps,
+                        "cc_errors_total": mux_cc_errors,
+                        "on_air_channels": mux_on_air,
+                    }
+                )
+                sparklines = metrics_history.get_sparklines(m["id"])
+
                 mux_summaries.append(
                     {
                         "id": m["id"],
@@ -444,8 +477,11 @@ class TelemetryManager:
                         "total_bitrate_kbps": round(mux_bitrate_kbps, 1),
                         "stall_seconds": stalled_for,
                         "watchdog_restarts": self.watchdog.get_instance_restarts(m["instance_name"]),
+                        "sparkline_cnr": sparklines["cnr"],
+                        "sparkline_bitrate_mbps": sparklines["bitrate_mbps"],
                     }
                 )
+            metrics_history.record_tick(db, history_rows)
         finally:
             db.close()
 
@@ -470,6 +506,7 @@ class TelemetryManager:
     async def _watchdog_restart_instance(self, instance_name: str, reason: str) -> None:
         ok, detail = await asyncio.to_thread(control_service, instance_name, "restart")
         self.watchdog.record_event(instance_name, reason, ok, detail)
+        alert_manager.notify_watchdog_restart(instance_name, reason, ok)
         if ok:
             logger.info("[WATCHDOG] Reinicio exitoso de mumudvb@%s", instance_name)
         else:

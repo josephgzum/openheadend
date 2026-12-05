@@ -89,18 +89,22 @@ if "app.database" not in sys.modules:
     sys.modules["app.database"] = fake_db
     fake_models = types.ModuleType("app.models")
     fake_models.Adapter = object
+    fake_models.AlertEvent = object
     fake_models.AppSetting = object
     fake_models.Channel = object
     fake_models.Multiplex = object
     fake_models.ScanJob = object
     fake_models.ScanResult = object
+    fake_models.TunerMetricSample = object
     sys.modules["app.models"] = fake_models
 
-from app.schemas import HttpPlaySecuritySettings
+from app.schemas import AlertSettings, HttpPlaySecuritySettings
+from app.services.alerts import AlertManager
 from app.services.dvb_hardware import parse_dvb_fe_tool_output, parse_mumudvb_list_output
 from app.services.failover import FailoverTracker, parse_udp_url
 from app.services.frequency_plans import build_dvbv5_initial_file, frequency_to_isdbt_channel
 from app.services.http_play_security import check_access_rules, is_ip_allowed, validate_ip_whitelist
+from app.services.metrics_history import render_prometheus_metrics
 from app.services.mumudvb_client import (
     parse_channels_list_json,
     parse_playlist_m3u,
@@ -516,6 +520,70 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertEqual(probe["video"][0]["fps"], 29.97)
         self.assertEqual(probe["audio"][0]["codec"], "AAC_LATM")
         self.assertEqual(probe["audio"][0]["language"], "spa")
+
+    def test_alert_manager_rules_and_cooldown(self):
+        am = AlertManager()
+        cfg = AlertSettings(
+            enabled=True,
+            min_cnr_db=15.0,
+            max_cc_errors=5,
+            cooldown_seconds=120,
+            alert_on_signal_loss=True,
+            alert_on_low_cnr=True,
+            alert_on_cc_spike=True,
+            alert_on_recovery=True,
+        )
+
+        # 1. Signal loss fires once, suppressed during cooldown
+        a1 = am.evaluate_multiplex(cfg, "tuner0", "CH31", "active", True, False, 0.0, 0.0, 0, now=100.0)
+        self.assertEqual(len(a1), 1)
+        self.assertEqual(a1[0]["event_type"], "signal_loss")
+
+        a2 = am.evaluate_multiplex(cfg, "tuner0", "CH31", "active", True, False, 0.0, 0.0, 0, now=150.0)
+        self.assertEqual(a2, [])
+
+        # 2. Signal recovers with low C/N -> emits recovery + low_cnr
+        a3 = am.evaluate_multiplex(cfg, "tuner0", "CH31", "active", True, True, 12.4, 5000.0, 2, now=160.0)
+        types_3 = {x["event_type"] for x in a3}
+        self.assertIn("recovery", types_3)
+        self.assertIn("low_cnr", types_3)
+
+        # 3. CC error spike delta (+8 >= 5)
+        a4 = am.evaluate_multiplex(cfg, "tuner0", "CH31", "active", True, True, 22.0, 5000.0, 10, now=170.0)
+        self.assertEqual(len(a4), 1)
+        self.assertEqual(a4[0]["event_type"], "cc_spike")
+
+    def test_render_prometheus_metrics(self):
+        snap = {
+            "system": {"cpu_percent": 12.5, "ram_percent": 44.0, "net_tx_mbps": 42.8},
+            "summary": {"on_air_channels": 17},
+            "watchdog": {"restarts_total": 2},
+            "multiplexes": [
+                {
+                    "instance_name": "tuner0",
+                    "card": 0,
+                    "delivery_system": "ISDBT",
+                    "freq": 575143,
+                    "total_bitrate_kbps": 14200.0,
+                    "signal": {"has_lock": True, "cnr_db": 21.3, "signal_dbm": -48.0},
+                }
+            ],
+            "streams": [
+                {
+                    "instance_name": "tuner0",
+                    "sid": 32,
+                    "name": "LATINA",
+                    "status": "ON_AIR",
+                    "bitrate_kbps": 4800.0,
+                    "cc_errors": 0,
+                }
+            ],
+        }
+        prom = render_prometheus_metrics(snap)
+        self.assertIn("openheadend_system_cpu_percent 12.5", prom)
+        self.assertIn('openheadend_tuner_cnr_db{instance="tuner0",adapter="0",standard="ISDBT",freq="575143"} 21.3', prom)
+        self.assertIn('openheadend_stream_up{instance="tuner0",sid="32",name="LATINA"} 1', prom)
+        self.assertIn("openheadend_watchdog_restarts_total 2", prom)
 
 
 if __name__ == "__main__":
