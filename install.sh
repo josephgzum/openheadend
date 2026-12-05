@@ -11,7 +11,9 @@ set -euo pipefail
 INSTALL_DIR="/opt/openheadend"
 DATA_DIR="/var/lib/openheadend"
 MUMU_CONF_DIR="/etc/mumudvb/configs"
+OSCAM_CONF_DIR="/etc/openheadend/oscam"
 SERVICE_USER="openheadend"
+WITH_OSCAM="${1:-}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ "${EUID}" -ne 0 ]]; then
@@ -91,9 +93,22 @@ if ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
 fi
 usermod -aG video,systemd-journal "${SERVICE_USER}" || true
 
-mkdir -p "${INSTALL_DIR}" "${DATA_DIR}" "${MUMU_CONF_DIR}" /run/mumudvb
+mkdir -p "${INSTALL_DIR}" "${DATA_DIR}" "${MUMU_CONF_DIR}" "${OSCAM_CONF_DIR}" /run/mumudvb
 chmod 0755 /run/mumudvb
 echo "d /run/mumudvb 0755 root root -" > /etc/tmpfiles.d/mumudvb.conf
+
+# Compilar OSCam si se solicita (--with-oscam) y no está instalado
+if [[ "${WITH_OSCAM}" == "--with-oscam" ]] && ! command -v oscam >/dev/null 2>&1; then
+    echo "       Compilando OSCam en /usr/local/bin/oscam (--with-oscam)..."
+    apt-get install -y -qq --no-install-recommends build-essential git libssl-dev libpcsclite-dev libusb-1.0-0-dev || true
+    OSCAM_BUILD_DIR="$(mktemp -d /tmp/oscam-build.XXXXXX)"
+    if git clone --depth 1 https://git.streamboard.tv/common/oscam.git "${OSCAM_BUILD_DIR}"; then
+        pushd "${OSCAM_BUILD_DIR}" >/dev/null
+        make -j"$(nproc)" CONF_DIR="${OSCAM_CONF_DIR}" && cp Distribution/oscam-* /usr/local/bin/oscam && chmod 0755 /usr/local/bin/oscam || true
+        popd >/dev/null
+    fi
+    rm -rf "${OSCAM_BUILD_DIR}"
+fi
 
 if [[ "${SCRIPT_DIR}" != "${INSTALL_DIR}" ]]; then
     echo "[5/9] Sincronizando proyecto hacia ${INSTALL_DIR}..."
@@ -129,9 +144,9 @@ popd >/dev/null
 
 # 7. Permisos, sudoers y unidades systemd
 echo "[8/9] Instalando reglas sudoers y servicios systemd..."
-chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}" "${DATA_DIR}" "${MUMU_CONF_DIR}"
+chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}" "${DATA_DIR}" "${MUMU_CONF_DIR}" "${OSCAM_CONF_DIR}"
 chmod 750 "${DATA_DIR}"
-chmod 775 "${MUMU_CONF_DIR}"
+chmod 775 "${MUMU_CONF_DIR}" "${OSCAM_CONF_DIR}"
 
 # Instalar sudoers validado con visudo
 cp "${INSTALL_DIR}/deploy/openheadend-sudoers" /etc/sudoers.d/openheadend
@@ -160,6 +175,12 @@ else:
 fi
 
 cp "${INSTALL_DIR}/deploy/openheadend.service" /etc/systemd/system/openheadend.service
+
+# Instalar servicio sidecar OSCam gestionado por OpenHeadend
+OSCAM_BIN_PATH="$(command -v oscam || echo '/usr/local/bin/oscam')"
+sed "s|/usr/local/bin/oscam|${OSCAM_BIN_PATH}|g" \
+    "${INSTALL_DIR}/deploy/openheadend-oscam.service" \
+    > /etc/systemd/system/openheadend-oscam.service
 
 # Instalar hook systemd-sleep para recuperar TBS6508 / MuMuDVB automáticamente tras suspensión
 mkdir -p /lib/systemd/system-sleep

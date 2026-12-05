@@ -115,6 +115,7 @@ class Multiplex(Base):
     sort_eit: Mapped[bool] = mapped_column(Boolean, default=False)
     # Softcam / OSCam software descrambling (MuMuDVB 2.1.0 scam_support)
     scam_support: Mapped[bool] = mapped_column(Boolean, default=False)
+    softcam_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     decsa_delay: Mapped[int] = mapped_column(Integer, default=500000)
     send_delay: Mapped[int] = mapped_column(Integer, default=1500000)
     dont_send_scrambled: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -274,4 +275,30 @@ class EpgProgram(Base):
     language: Mapped[str] = mapped_column(String(8), default="spa")
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class SoftcamProfile(Base):
+    """Managed Softcam / OSCam reader profile (Newcamd, CS378X, Camd35, ConstCW/BISS)."""
+
+    __tablename__ = "softcams"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    display_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    protocol: Mapped[str] = mapped_column(String(24), default="newcamd", nullable=False)  # newcamd | cs378x | camd35 | constcw
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    host: Mapped[str] = mapped_column(String(255), default="")
+    port: Mapped[int] = mapped_column(Integer, default=10000)
+    username: Mapped[str] = mapped_column(String(128), default="")
+    password: Mapped[str] = mapped_column(String(128), default="")
+    des_key: Mapped[str] = mapped_column(String(64), default="0102030405060708091011121314")
+    caid: Mapped[str] = mapped_column(String(64), default="")
+    ident: Mapped[str] = mapped_column(String(128), default="")
+    group_num: Mapped[int] = mapped_column(Integer, default=1)
+    fallback: Mapped[bool] = mapped_column(Boolean, default=False)
+    reconnect_timeout: Mapped[int] = mapped_column(Integer, default=20)
+    constcw_entries: Mapped[str] = mapped_column(Text, default="")
+    notes: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

@@ -85,6 +85,7 @@ def _serialize_multiplex(mux: Multiplex) -> MultiplexOut:
         filter_transport_error=mux.filter_transport_error,
         sort_eit=mux.sort_eit,
         scam_support=bool(getattr(mux, "scam_support", False)),
+        softcam_id=getattr(mux, "softcam_id", None),
         decsa_delay=getattr(mux, "decsa_delay", 500000) or 500000,
         send_delay=getattr(mux, "send_delay", 1500000) or 1500000,
         dont_send_scrambled=bool(getattr(mux, "dont_send_scrambled", False)),
@@ -141,6 +142,7 @@ def _apply_payload_to_model(mux: Multiplex, payload: MultiplexBase, db: Session)
     mux.filter_transport_error = payload.filter_transport_error
     mux.sort_eit = payload.sort_eit
     mux.scam_support = payload.scam_support
+    mux.softcam_id = payload.softcam_id
     mux.decsa_delay = payload.decsa_delay
     mux.send_delay = payload.send_delay
     mux.dont_send_scrambled = payload.dont_send_scrambled

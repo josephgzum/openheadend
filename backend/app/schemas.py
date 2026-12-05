@@ -128,6 +128,7 @@ class MultiplexBase(BaseModel):
     filter_transport_error: bool = False
     sort_eit: bool = False
     scam_support: bool = False
+    softcam_id: Optional[int] = None
     decsa_delay: int = Field(default=500000, ge=0, le=5000000)
     send_delay: int = Field(default=1500000, ge=0, le=10000000)
     dont_send_scrambled: bool = False
@@ -345,6 +346,47 @@ class AlertEventOut(BaseModel):
     delivered_telegram: bool
     delivered_webhook: bool
     created_at: datetime
+
+
+# --- Softcam / OSCam Managed Profiles ---
+
+class SoftcamBase(BaseModel):
+    display_name: str = Field(..., min_length=1, max_length=128)
+    protocol: str = Field(default="newcamd", pattern="^(newcamd|cs378x|camd35|constcw)$")
+    enabled: bool = True
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=10000, ge=1, le=65535)
+    username: str = Field(default="", max_length=128)
+    password: str = Field(default="", max_length=128)
+    des_key: str = Field(default="0102030405060708091011121314", max_length=64)
+    caid: str = Field(default="", max_length=64)
+    ident: str = Field(default="", max_length=128)
+    group_num: int = Field(default=1, ge=1, le=64)
+    fallback: bool = False
+    reconnect_timeout: int = Field(default=20, ge=5, le=300)
+    constcw_entries: str = Field(default="")
+    notes: str = Field(default="", max_length=255)
+
+
+class SoftcamCreateRequest(SoftcamBase):
+    apply_now: bool = True
+
+
+class SoftcamUpdateRequest(SoftcamBase):
+    apply_now: bool = True
+
+
+class SoftcamOut(SoftcamBase):
+    id: int
+    name: str
+    connected: bool = False
+    status_text: str = "OFFLINE"
+    ecm_time_ms: Optional[int] = None
+    ecm_ok: int = 0
+    ecm_nok: int = 0
+    current_caid: str = ""
+    created_at: datetime
+    updated_at: datetime
 
 
 # --- Channel Customization, Failover, HTTP Play Security & Backup ---

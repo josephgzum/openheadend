@@ -65,6 +65,7 @@ def _run_sqlite_migrations() -> None:
         ("multiplexes", "timeout_no_diff", "INTEGER NOT NULL DEFAULT 60"),
         ("multiplexes", "sap", "BOOLEAN NOT NULL DEFAULT 0"),
         ("multiplexes", "scam_support", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("multiplexes", "softcam_id", "INTEGER"),
         ("multiplexes", "decsa_delay", "INTEGER NOT NULL DEFAULT 500000"),
         ("multiplexes", "send_delay", "INTEGER NOT NULL DEFAULT 1500000"),
         ("multiplexes", "dont_send_scrambled", "BOOLEAN NOT NULL DEFAULT 0"),

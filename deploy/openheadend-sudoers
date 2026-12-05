@@ -5,7 +5,12 @@ Cmnd_Alias OPENHEADEND_SYSTEMCTL = \
     /bin/systemctl restart mumudvb@*.service, \
     /bin/systemctl enable mumudvb@*.service, \
     /bin/systemctl disable mumudvb@*.service, \
-    /bin/systemctl reload mumudvb@*.service
+    /bin/systemctl reload mumudvb@*.service, \
+    /bin/systemctl start openheadend-oscam.service, \
+    /bin/systemctl stop openheadend-oscam.service, \
+    /bin/systemctl restart openheadend-oscam.service, \
+    /bin/systemctl enable openheadend-oscam.service, \
+    /bin/systemctl disable openheadend-oscam.service
 
 Cmnd_Alias OPENHEADEND_DVB_SYMLINKS = \
     /bin/ln -sf /dev/dvb/adapter*/demux0 /dev/dvb/adapter*/demux1, \
@@ -17,6 +22,8 @@ Cmnd_Alias OPENHEADEND_FUSER = \
 
 Cmnd_Alias OPENHEADEND_CONFIGS = \
     /bin/mkdir -p /etc/mumudvb/configs, \
-    /usr/bin/tee /etc/mumudvb/configs/*.conf
+    /usr/bin/tee /etc/mumudvb/configs/*.conf, \
+    /bin/mkdir -p /etc/openheadend/oscam, \
+    /usr/bin/tee /etc/openheadend/oscam/*
 
 openheadend ALL=(root) NOPASSWD: OPENHEADEND_SYSTEMCTL, OPENHEADEND_DVB_SYMLINKS, OPENHEADEND_FUSER, OPENHEADEND_CONFIGS

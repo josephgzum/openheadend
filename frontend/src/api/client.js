@@ -227,6 +227,24 @@ export const api = {
   listEpgPrograms: (limit = 200) => apiRequest(`/api/epg/programs?limit=${limit}`),
   refreshEpg: (duration = 4.5) =>
     apiRequest(`/api/epg/refresh?duration=${duration}`, { method: 'POST' }),
+  listSoftcams: () => apiRequest('/api/softcams'),
+  createSoftcam: (payload) =>
+    apiRequest('/api/softcams', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateSoftcam: (id, payload) =>
+    apiRequest(`/api/softcams/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteSoftcam: (id) => apiRequest(`/api/softcams/${id}`, { method: 'DELETE' }),
+  softcamServiceAction: (action) =>
+    apiRequest('/api/softcams/service', {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  previewSoftcamConfigs: () => apiRequest('/api/softcams/preview-configs'),
   getLogs: (instance, lines = 200, level = 'ALL') =>
     apiRequest(`/api/logs/${instance}?lines=${lines}&level=${level}`),
 };

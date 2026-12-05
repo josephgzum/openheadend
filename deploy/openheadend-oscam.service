@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenHeadend Managed OSCam Softcam Sidecar
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/rm -f /tmp/camd.socket
+ExecStart=/usr/local/bin/oscam -c /etc/openheadend/oscam
+Restart=always
+RestartSec=3
+Nice=-1
+LimitNOFILE=16384
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=openheadend-oscam
+
+[Install]
+WantedBy=multi-user.target

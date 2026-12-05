@@ -96,6 +96,7 @@ if "app.database" not in sys.modules:
     fake_models.Multiplex = object
     fake_models.ScanJob = object
     fake_models.ScanResult = object
+    fake_models.SoftcamProfile = object
     fake_models.TunerMetricSample = object
     sys.modules["app.models"] = fake_models
 
@@ -118,6 +119,12 @@ from app.services.mumudvb_client import (
     parse_signal_power_json,
 )
 from app.services.mumudvb_config import generate_mumudvb_config, parse_mumudvb_config
+from app.services.oscam_manager import (
+    generate_constant_cw,
+    generate_oscam_conf,
+    generate_oscam_server,
+    parse_oscam_status_xml,
+)
 from app.services.scanner import parse_dvbv5_channel_conf, parse_dvbv5_scan_line
 from app.services.stream_analyzer import parse_ffprobe_output
 from app.services.systemd_manager import ensure_mumudvb_runtime_directory_in_unit
@@ -652,6 +659,70 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertEqual(events[0]["title"], "Latina Noticias")
         self.assertEqual(events[0]["description"], "Edicion Mediodia")
         self.assertEqual(events[0]["language"], "spa")
+
+    def test_oscam_generator_and_xml_status_parser(self):
+        conf = generate_oscam_conf(webif_port=8889)
+        self.assertIn("pmt_mode                      = 4", conf)
+        self.assertIn("boxtype                       = pc-nodmx", conf)
+        self.assertIn("httpport                      = 127.0.0.1:8889", conf)
+
+        profiles = [
+            {
+                "name": "newcamd_main",
+                "display_name": "Newcamd Main",
+                "protocol": "newcamd",
+                "enabled": True,
+                "host": "10.0.0.50",
+                "port": 10001,
+                "username": "headend1",
+                "password": "secret",
+                "des_key": "0102030405060708091011121314",
+                "caid": "1802",
+                "group_num": 1,
+                "fallback": False,
+                "reconnect_timeout": 20,
+            },
+            {
+                "name": "biss_feeds",
+                "display_name": "BISS Feeds",
+                "protocol": "constcw",
+                "enabled": True,
+                "group_num": 2,
+                "fallback": True,
+                "constcw_entries": "2600:000000:0001:0100:1FFF::11 22 33 66 44 55 66 FF 11 22 33 66 44 55 66 FF",
+            },
+        ]
+        srv = generate_oscam_server(profiles, config_dir="/etc/openheadend/oscam")
+        self.assertIn("label                         = newcamd_main", srv)
+        self.assertIn("protocol                      = newcamd", srv)
+        self.assertIn("device                        = 10.0.0.50,10001", srv)
+        self.assertIn("protocol                      = constcw", srv)
+        self.assertIn("device                        = /etc/openheadend/oscam/constant.cw", srv)
+        self.assertIn("fallback                      = 1", srv)
+
+        cw = generate_constant_cw(profiles)
+        self.assertIn("2600:000000:0001:0100:1FFF::", cw)
+
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <oscam version="1.20">
+          <status>
+            <client type="p" name="newcamd_main" ecmok="420" ecmnok="2">
+              <request caid="1802" ecm_time="185"/>
+              <connection>CONNECTED</connection>
+            </client>
+            <client type="r" name="biss_feeds" ecmok="50" ecmnok="0">
+              <request caid="2600" ecm_time="2"/>
+              <connection>CARDOK</connection>
+            </client>
+          </status>
+        </oscam>"""
+        parsed = parse_oscam_status_xml(xml)
+        self.assertTrue(parsed["newcamd_main"]["connected"])
+        self.assertEqual(parsed["newcamd_main"]["ecm_time_ms"], 185)
+        self.assertEqual(parsed["newcamd_main"]["ecm_ok"], 420)
+        self.assertEqual(parsed["newcamd_main"]["ecm_nok"], 2)
+        self.assertTrue(parsed["biss_feeds"]["connected"])
+        self.assertEqual(parsed["biss_feeds"]["current_caid"], "2600")
 
 
 if __name__ == "__main__":

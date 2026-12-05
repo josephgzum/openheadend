@@ -77,6 +77,12 @@ class Settings(BaseSettings):
     WATCHDOG_COOLDOWN_SECONDS: float = 90.0
     WATCHDOG_STARTUP_GRACE_SECONDS: float = 20.0
 
+    # Softcam / OSCam managed sidecar
+    OSCAM_BIN: str = "/usr/local/bin/oscam"
+    OSCAM_CONFIG_DIR: str = "/etc/openheadend/oscam"
+    OSCAM_SERVICE_NAME: str = "openheadend-oscam.service"
+    OSCAM_WEBIF_PORT: int = 8889
+
     # Frontend static bundle directory (built by Vite)
     FRONTEND_DIST_DIR: str = "/opt/openheadend/frontend/dist"
 

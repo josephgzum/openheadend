@@ -54,6 +54,7 @@ const EMPTY_FORM = {
   filter_transport_error: false,
   sort_eit: false,
   scam_support: false,
+  softcam_id: '',
   decsa_delay: 500000,
   send_delay: 1500000,
   dont_send_scrambled: false,
@@ -104,6 +105,7 @@ function parseSidsText(text) {
 
 export default function MultiplexesView({ onNotify }) {
   const [multiplexes, setMultiplexes] = useState([]);
+  const [softcams, setSoftcams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -125,6 +127,10 @@ export default function MultiplexesView({ onNotify }) {
 
   useEffect(() => {
     loadMultiplexes();
+    api
+      .listSoftcams()
+      .then((res) => setSoftcams(res.profiles || []))
+      .catch(() => {});
   }, []);
 
   const buildPayload = (f) => ({
@@ -167,6 +173,7 @@ export default function MultiplexesView({ onNotify }) {
     filter_transport_error: Boolean(f.filter_transport_error),
     sort_eit: Boolean(f.sort_eit),
     scam_support: Boolean(f.scam_support),
+    softcam_id: f.softcam_id ? Number(f.softcam_id) : null,
     decsa_delay: Number(f.decsa_delay || 500000),
     send_delay: Number(f.send_delay || 1500000),
     dont_send_scrambled: Boolean(f.dont_send_scrambled),
@@ -945,7 +952,38 @@ export default function MultiplexesView({ onNotify }) {
 
                     {form.scam_support && (
                       <div className="mt-3 space-y-3 border-t border-[#1a2436] pt-3">
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div>
+                            <label className="mb-1 block text-[11px] text-slate-400">
+                              Perfil Softcam (OSCam)
+                            </label>
+                            <select
+                              value={form.softcam_id || ''}
+                              onChange={(e) => {
+                                const id = e.target.value;
+                                const found = softcams.find((s) => String(s.id) === id);
+                                const isRemote =
+                                  found &&
+                                  found.protocol !== 'constcw' &&
+                                  found.host &&
+                                  !['127.0.0.1', 'localhost'].includes(found.host);
+                                setForm({
+                                  ...form,
+                                  softcam_id: id,
+                                  decsa_delay: isRemote ? 1000000 : form.decsa_delay,
+                                  send_delay: isRemote ? 2000000 : form.send_delay,
+                                });
+                              }}
+                              className="noc-select"
+                            >
+                              <option value="">Todos los Softcams activos</option>
+                              {softcams.map((sc) => (
+                                <option key={sc.id} value={String(sc.id)}>
+                                  {sc.display_name} ({sc.protocol.toUpperCase()})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                           <div>
                             <label className="mb-1 block text-[11px] text-slate-400">
                               decsa_delay (µs)
