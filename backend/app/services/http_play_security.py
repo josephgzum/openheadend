@@ -1,21 +1,26 @@
 """HTTP Play security: URL token validation and IP/CIDR allowlist enforcement."""
 
+import base64
 import ipaddress
 import json
 import secrets
+from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 
 from fastapi import HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.auth import decode_token
-from app.models import AppSetting
+from app.models import AppSetting, IptvClientAccount
 from app.schemas import HttpPlaySecuritySettings
+from app.services.sessions import session_manager
 
 KEY_TOKEN_ENABLED = "http_play_token_enabled"
 KEY_TOKEN = "http_play_token"
 KEY_IP_WHITELIST_ENABLED = "http_play_ip_whitelist_enabled"
 KEY_IP_WHITELIST = "http_play_ip_whitelist"
+KEY_CLIENT_ACCOUNTS_ENABLED = "http_play_client_accounts_enabled"
+KEY_SESSION_WEBHOOK_URL = "http_play_session_webhook_url"
 
 
 def _get_setting(db: Session, key: str, default: str = "") -> str:
@@ -82,11 +87,16 @@ def get_http_play_security(db: Session) -> HttpPlaySecuritySettings:
     except json.JSONDecodeError:
         ip_list = [x.strip() for x in raw_ips.replace("\n", ",").split(",") if x.strip()]
 
+    client_accounts_enabled = _get_setting(db, KEY_CLIENT_ACCOUNTS_ENABLED, "false").lower() == "true"
+    session_webhook_url = _get_setting(db, KEY_SESSION_WEBHOOK_URL, "").strip()
+
     return HttpPlaySecuritySettings(
         token_enabled=token_enabled,
         token=token,
         ip_whitelist_enabled=ip_enabled,
         ip_whitelist=ip_list,
+        client_accounts_enabled=client_accounts_enabled,
+        session_webhook_url=session_webhook_url,
     )
 
 
@@ -100,6 +110,12 @@ def save_http_play_security(db: Session, payload: HttpPlaySecuritySettings) -> H
     _set_setting(db, KEY_TOKEN, token)
     _set_setting(db, KEY_IP_WHITELIST_ENABLED, "true" if payload.ip_whitelist_enabled else "false")
     _set_setting(db, KEY_IP_WHITELIST, json.dumps(validated_ips))
+    _set_setting(
+        db,
+        KEY_CLIENT_ACCOUNTS_ENABLED,
+        "true" if payload.client_accounts_enabled else "false",
+    )
+    _set_setting(db, KEY_SESSION_WEBHOOK_URL, (payload.session_webhook_url or "").strip())
     db.commit()
     return get_http_play_security(db)
 
@@ -137,15 +153,34 @@ def _has_valid_admin_jwt(request: Request, token_query: Optional[str]) -> bool:
         return False
 
 
+def _extract_client_credentials(request: Request) -> Tuple[Optional[str], Optional[str]]:
+    u = request.query_params.get("user") or request.query_params.get("username")
+    p = request.query_params.get("pass") or request.query_params.get("password")
+    if u and p is not None:
+        return u.strip(), p
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("basic "):
+        try:
+            decoded = base64.b64decode(auth_header.split(" ", 1)[1].strip()).decode("utf-8", errors="ignore")
+            if ":" in decoded:
+                bu, bp = decoded.split(":", 1)
+                return bu.strip(), bp
+        except Exception:
+            pass
+    return None, None
+
+
 def verify_http_play_access(
     request: Request,
     db: Session,
     key_param: Optional[str] = None,
     token_param: Optional[str] = None,
+    enforce_connection_limit: bool = False,
 ) -> HttpPlaySecuritySettings:
-    """Enforce HTTP Play IP whitelist & URL token (authenticated panel JWT bypasses)."""
+    """Enforce HTTP Play IP whitelist, URL token, and optional per-client IPTV accounts."""
     sec = get_http_play_security(db)
     if _has_valid_admin_jwt(request, token_param):
+        request.state.iptv_user = "panel-admin"
         return sec
 
     client_ip = request.client.host if request.client else "127.0.0.1"
@@ -153,4 +188,40 @@ def verify_http_play_access(
     allowed, reason = check_access_rules(sec, client_ip, provided)
     if not allowed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=reason)
+
+    client_user, client_pass = _extract_client_credentials(request)
+    if sec.client_accounts_enabled or client_user:
+        if not client_user or client_pass is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Se requieren credenciales de cliente IPTV (?user=...&pass=...).",
+            )
+        acct = db.query(IptvClientAccount).filter(IptvClientAccount.username == client_user).first()
+        if not acct or not acct.enabled or not secrets.compare_digest(acct.password, client_pass):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cuenta IPTV inválida o deshabilitada.",
+            )
+        if acct.expires_at:
+            exp = acct.expires_at if acct.expires_at.tzinfo else acct.expires_at.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) > exp:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cuenta IPTV expirada.")
+        if acct.allowed_ips:
+            client_wl = [x.strip() for x in acct.allowed_ips.replace("\n", ",").split(",") if x.strip()]
+            if client_wl and not is_ip_allowed(client_ip, client_wl):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"IP {client_ip} no autorizada para la cuenta '{acct.username}'.",
+                )
+        if enforce_connection_limit:
+            active_now = session_manager.count_user_sessions(acct.username)
+            if active_now >= acct.max_connections:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Límite de conexiones simultáneas alcanzado ({acct.max_connections}) para '{acct.username}'.",
+                )
+        request.state.iptv_user = acct.username
+    else:
+        request.state.iptv_user = "anonymous"
+
     return sec

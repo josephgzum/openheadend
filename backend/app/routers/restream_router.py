@@ -26,6 +26,7 @@ from app.services.restream_manager import (
     restream_manager,
     slugify_stream_name,
 )
+from app.services.sessions import wrap_stream_with_session
 
 router = APIRouter(tags=["restreams-hls"])
 SAFE_SEGMENT_RE = re.compile(r"^[a-zA-Z0-9_.-]+\.(?:m3u8|ts)$")
@@ -248,7 +249,9 @@ async def play_network_stream_http(
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     """Stream any NetworkStream (HTTP/UDP/HLS/RTSP/SRT) as live HTTP MPEG-TS (-c copy)."""
-    verify_http_play_access(request, db, key_param=key, token_param=token)
+    sec = verify_http_play_access(
+        request, db, key_param=key, token_param=token, enforce_connection_limit=True
+    )
     ns = db.query(NetworkStream).filter(NetworkStream.id == stream_id).first()
     if not ns or not ns.enabled or not ns.output_http_ts:
         raise HTTPException(status_code=404, detail="Stream HTTP no disponible.")
@@ -286,8 +289,19 @@ async def play_network_stream_http(
                     except Exception:
                         pass
 
+    tracked = wrap_stream_with_session(
+        source_gen=_gen(),
+        client_ip=request.client.host if request.client else "127.0.0.1",
+        username=getattr(request.state, "iptv_user", "anonymous"),
+        channel_name=ns.name,
+        stream_type="restream",
+        target_id=ns.id,
+        user_agent=request.headers.get("user-agent", ""),
+        webhook_url=sec.session_webhook_url,
+    )
+
     return StreamingResponse(
-        _gen(),
+        tracked,
         media_type="video/mp2t",
         headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",

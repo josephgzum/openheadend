@@ -22,18 +22,27 @@ def build_master_m3u(
     panel_port: Optional[int] = None,
     mode: str = "http",
     only_online: bool = False,
+    client_user: Optional[str] = None,
+    client_pass: Optional[str] = None,
 ) -> str:
-    """Consolidate streams across all MuMuDVB tuners into a customized #EXTM3U playlist.
+    """Consolidate streams across all MuMuDVB tuners and IP streams into a customized #EXTM3U playlist.
 
     Modes:
       - `play`: Protected HTTP Play + Failover URL via OpenHeadend (`/api/streams/play/<id>`)
+      - `hls` : On-demand HLS `.m3u8` URLs
       - `http`: Direct MuMuDVB HTTP Unicast (`http://<ip>:<port_http>/bysid/<sid>`)
       - `udp` : UDP / Multicast (`udp://@<ip>:<port>`)
     """
     server_ip = (host_ip or get_primary_server_ip()).strip()
     port_web = panel_port or settings.PORT
     sec = get_http_play_security(db)
-    key_suffix = f"?key={sec.token}" if (sec.token_enabled and sec.token) else ""
+    qparts: List[str] = []
+    if sec.token_enabled and sec.token:
+        qparts.append(f"key={sec.token}")
+    if client_user and client_pass is not None:
+        qparts.append(f"user={client_user}")
+        qparts.append(f"pass={client_pass}")
+    key_suffix = ("?" + "&".join(qparts)) if qparts else ""
 
     snapshot = telemetry_manager.get_latest_snapshot()
     live_streams = snapshot.get("streams", []) if snapshot else []

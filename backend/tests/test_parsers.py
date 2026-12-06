@@ -93,6 +93,7 @@ if "app.database" not in sys.modules:
     fake_models.AppSetting = object
     fake_models.Channel = object
     fake_models.EpgProgram = object
+    fake_models.IptvClientAccount = object
     fake_models.Multiplex = object
     fake_models.NetworkStream = object
     fake_models.ScanJob = object
@@ -134,6 +135,7 @@ from app.services.restream_manager import (
     parse_ffmpeg_bitrate_kbps,
 )
 from app.services.scanner import parse_dvbv5_channel_conf, parse_dvbv5_scan_line
+from app.services.sessions import SessionManager
 from app.services.stream_analyzer import parse_ffprobe_output
 from app.services.systemd_manager import ensure_mumudvb_runtime_directory_in_unit
 from app.services.telemetry import TunerWatchdog
@@ -823,6 +825,22 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertFalse(hg.update(True, now=155.0))
         # Continuous 30s healthy -> allows failback!
         self.assertTrue(hg.update(True, now=160.0))
+
+    def test_session_manager_kick_and_limits(self):
+        sm = SessionManager()
+        s1 = sm.open_session("192.168.1.20", "xui_01", "LATINA HD", "dvb", 1, "VLC/3.0")
+        s2 = sm.open_session("192.168.1.21", "xui_01", "AMERICA TV", "dvb", 2, "Lavf/58")
+        self.assertEqual(sm.count_user_sessions("xui_01"), 2)
+        self.assertEqual(len(sm.list_sessions()), 2)
+
+        self.assertFalse(s1.kick_event.is_set())
+        self.assertTrue(sm.kick_session(s1.session_id))
+        self.assertTrue(s1.kick_event.is_set())
+
+        sm.close_session(s1.session_id)
+        self.assertEqual(sm.count_user_sessions("xui_01"), 1)
+        sm.close_session(s2.session_id)
+        self.assertEqual(len(sm.list_sessions()), 0)
 
 
 if __name__ == "__main__":

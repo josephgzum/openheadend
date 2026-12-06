@@ -25,6 +25,7 @@ from app.services.http_play_security import (
     verify_http_play_access,
 )
 from app.services.playlist import build_master_m3u
+from app.services.sessions import wrap_stream_with_session
 from app.services.stream_analyzer import analyze_channel_stream
 from app.services.telemetry import telemetry_manager
 
@@ -93,8 +94,10 @@ async def play_channel_with_failover(
     token: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
-    """Protected HTTP Play endpoint with automatic Primary -> Backup MPEG-TS failover."""
-    verify_http_play_access(request, db, key_param=key, token_param=token)
+    """Protected HTTP Play endpoint with automatic Multi-Source failover & live session tracking."""
+    sec = verify_http_play_access(
+        request, db, key_param=key, token_param=token, enforce_connection_limit=True
+    )
 
     ch = db.query(Channel).filter(Channel.id == channel_id).first()
     if not ch or not ch.enabled:
@@ -112,21 +115,33 @@ async def play_channel_with_failover(
     on_demand_enabled = bool(mux and getattr(mux, "on_demand", False))
     healthy_hint = True if on_demand_enabled else (_is_primary_healthy(mux.id, ch.sid, cc_limit) if mux else False)
 
+    base_gen = stream_with_failover(
+        primary_url=primary_url,
+        backup_url=ch.backup_url or "",
+        backup_urls=b_urls,
+        failover_enabled=bool(ch.failover_enabled),
+        channel_id=ch.id,
+        primary_healthy_hint=healthy_hint,
+        primary_health_check=(lambda: _is_primary_healthy(mux.id, ch.sid, cc_limit)) if mux else None,
+        return_delay_sec=return_delay,
+        on_demand_instance=mux.instance_name if mux else None,
+        on_demand_port=mux.port_http if mux else 4240,
+        on_demand_enabled=on_demand_enabled,
+        on_demand_idle_seconds=(getattr(mux, "on_demand_idle_seconds", 60) or 60) if mux else 60,
+    )
+    tracked_gen = wrap_stream_with_session(
+        source_gen=base_gen,
+        client_ip=request.client.host if request.client else "127.0.0.1",
+        username=getattr(request.state, "iptv_user", "anonymous"),
+        channel_name=ch.custom_name or ch.name,
+        stream_type="dvb",
+        target_id=ch.id,
+        user_agent=request.headers.get("user-agent", ""),
+        webhook_url=sec.session_webhook_url,
+    )
+
     return StreamingResponse(
-        stream_with_failover(
-            primary_url=primary_url,
-            backup_url=ch.backup_url or "",
-            backup_urls=b_urls,
-            failover_enabled=bool(ch.failover_enabled),
-            channel_id=ch.id,
-            primary_healthy_hint=healthy_hint,
-            primary_health_check=(lambda: _is_primary_healthy(mux.id, ch.sid, cc_limit)) if mux else None,
-            return_delay_sec=return_delay,
-            on_demand_instance=mux.instance_name if mux else None,
-            on_demand_port=mux.port_http if mux else 4240,
-            on_demand_enabled=on_demand_enabled,
-            on_demand_idle_seconds=(getattr(mux, "on_demand_idle_seconds", 60) or 60) if mux else 60,
-        ),
+        tracked_gen,
         media_type="video/mp2t",
         headers={
             "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -213,6 +228,8 @@ def get_master_playlist(
         panel_port=panel_port,
         mode=mode,
         only_online=online,
+        client_user=request.query_params.get("user") or request.query_params.get("username"),
+        client_pass=request.query_params.get("pass") or request.query_params.get("password"),
     )
     return PlainTextResponse(
         content=m3u_text,

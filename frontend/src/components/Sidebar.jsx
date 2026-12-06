@@ -13,6 +13,7 @@ import {
   Shield,
   Sliders,
   Terminal,
+  Users,
   Wifi,
   WifiOff,
   KeyRound,
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
   { id: 'playlist', label: 'Playlist M3U / IPTV', icon: ListMusic },
   { id: 'epg', label: 'Guía EPG / XMLTV', icon: CalendarDays },
   { id: 'alerts', label: 'Alertas / Métricas', icon: Bell },
+  { id: 'sessions', label: 'Sesiones y Usuarios', icon: Users },
   { id: 'backup', label: 'Backup / Migración', icon: DatabaseBackup },
   { id: 'logs', label: 'Logs en Vivo', icon: Terminal },
 ];

@@ -20,6 +20,7 @@ from app.routers import (
     multiplexes_router,
     restream_router,
     scanner_router,
+    sessions_router,
     softcam_router,
     streams_router,
     ws_router,
@@ -80,6 +81,7 @@ app.include_router(multiplexes_router.router)
 app.include_router(scanner_router.router)
 app.include_router(streams_router.router)
 app.include_router(restream_router.router)
+app.include_router(sessions_router.router)
 app.include_router(alerts_router.router)
 app.include_router(epg_router.router)
 app.include_router(softcam_router.router)

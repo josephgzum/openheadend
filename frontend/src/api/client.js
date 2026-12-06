@@ -116,6 +116,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ current_password, new_password }),
     }),
+  listUsers: () => apiRequest('/api/auth/users'),
+  createUser: (payload) =>
+    apiRequest('/api/auth/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteUser: (id) => apiRequest(`/api/auth/users/${id}`, { method: 'DELETE' }),
 
   // Adapters
   listAdapters: (refresh = false) => apiRequest(`/api/adapters?refresh=${refresh}`),
@@ -261,6 +268,20 @@ export const api = {
   deleteRestream: (id) => apiRequest(`/api/restreams/${id}`, { method: 'DELETE' }),
   restreamAction: (id, action) =>
     apiRequest(`/api/restreams/${id}/action?action=${action}`, { method: 'POST' }),
+  listSessions: () => apiRequest('/api/sessions'),
+  kickSession: (sessionId) => apiRequest(`/api/sessions/${sessionId}`, { method: 'DELETE' }),
+  listIptvClients: () => apiRequest('/api/iptv-clients'),
+  createIptvClient: (payload) =>
+    apiRequest('/api/iptv-clients', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateIptvClient: (id, payload) =>
+    apiRequest(`/api/iptv-clients/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteIptvClient: (id) => apiRequest(`/api/iptv-clients/${id}`, { method: 'DELETE' }),
   getLogs: (instance, lines = 200, level = 'ALL') =>
     apiRequest(`/api/logs/${instance}?lines=${lines}&level=${level}`),
 };

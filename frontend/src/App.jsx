@@ -12,6 +12,7 @@ import SoftcamView from './components/SoftcamView.jsx';
 import PlaylistView from './components/PlaylistView.jsx';
 import EpgView from './components/EpgView.jsx';
 import AlertsView from './components/AlertsView.jsx';
+import UsersSessionsView from './components/UsersSessionsView.jsx';
 import BackupView from './components/BackupView.jsx';
 import LogsView from './components/LogsView.jsx';
 import StreamPlayerModal from './components/StreamPlayerModal.jsx';
@@ -180,6 +181,9 @@ export default function App() {
         {activeTab === 'playlist' && <PlaylistView telemetry={telemetry} onNotify={notify} />}
         {activeTab === 'epg' && <EpgView telemetry={telemetry} onNotify={notify} />}
         {activeTab === 'alerts' && <AlertsView telemetry={telemetry} onNotify={notify} />}
+        {activeTab === 'sessions' && (
+          <UsersSessionsView currentUser={user} onNotify={notify} />
+        )}
         {activeTab === 'backup' && <BackupView onNotify={notify} />}
         {activeTab === 'logs' && <LogsView telemetry={telemetry} />}
       </main>

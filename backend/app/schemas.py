@@ -498,6 +498,39 @@ class HttpPlaySecuritySettings(BaseModel):
     token: str = Field(default="", max_length=128)
     ip_whitelist_enabled: bool = False
     ip_whitelist: List[str] = Field(default_factory=list)
+    client_accounts_enabled: bool = False
+    session_webhook_url: str = Field(default="", max_length=512)
+
+
+class IptvClientBase(BaseModel):
+    username: str = Field(..., min_length=2, max_length=64)
+    password: str = Field(..., min_length=2, max_length=128)
+    enabled: bool = True
+    max_connections: int = Field(default=2, ge=1, le=500)
+    allowed_ips: List[str] = Field(default_factory=list)
+    expires_at: Optional[datetime] = None
+    notes: str = Field(default="", max_length=255)
+
+
+class IptvClientCreateRequest(IptvClientBase):
+    pass
+
+
+class IptvClientUpdateRequest(BaseModel):
+    password: Optional[str] = Field(default=None, min_length=2, max_length=128)
+    enabled: Optional[bool] = None
+    max_connections: Optional[int] = Field(default=None, ge=1, le=500)
+    allowed_ips: Optional[List[str]] = None
+    expires_at: Optional[datetime] = None
+    notes: Optional[str] = Field(default=None, max_length=255)
+
+
+class IptvClientOut(IptvClientBase):
+    id: int
+    active_connections: int = 0
+    m3u_url: str = ""
+    created_at: datetime
+    updated_at: datetime
 
 
 class BackupImportRequest(BaseModel):
