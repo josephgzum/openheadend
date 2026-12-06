@@ -146,6 +146,8 @@ class MultiplexBase(BaseModel):
     raw_override: bool = False
     raw_config: str = Field(default="")
     enabled: bool = True
+    on_demand: bool = False
+    on_demand_idle_seconds: int = Field(default=60, ge=15, le=3600)
 
 
 class MultiplexCreateRequest(MultiplexBase):
@@ -299,7 +301,10 @@ class LiveStreamOut(BaseModel):
     sort_order: int = 0
     failover_enabled: bool = False
     backup_url: str = ""
-    active_source: str = "primary"  # primary | backup
+    backup_urls: List[str] = Field(default_factory=list)
+    failover_return_delay: int = 30
+    failover_cc_threshold: int = 50
+    active_source: str = "primary"  # primary | backup_1 | backup_2 ...
     pmt_pid: Optional[int] = None
     pcr_pid: Optional[int] = None
     pids_num: int = 0
@@ -458,6 +463,9 @@ class ChannelMetadataUpdateRequest(BaseModel):
     enabled: Optional[bool] = None
     failover_enabled: Optional[bool] = None
     backup_url: Optional[str] = Field(default=None, max_length=512)
+    backup_urls: Optional[List[str]] = None
+    failover_return_delay: Optional[int] = Field(default=None, ge=5, le=600)
+    failover_cc_threshold: Optional[int] = Field(default=None, ge=1, le=10000)
 
 
 class ChannelMetadataOut(BaseModel):
@@ -477,6 +485,9 @@ class ChannelMetadataOut(BaseModel):
     enabled: bool = True
     failover_enabled: bool = False
     backup_url: str = ""
+    backup_urls: List[str] = Field(default_factory=list)
+    failover_return_delay: int = 30
+    failover_cc_threshold: int = 50
     active_source: str = "primary"
     http_url: str = ""
     play_url: str = ""

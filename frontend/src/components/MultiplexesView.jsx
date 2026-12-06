@@ -62,6 +62,8 @@ const EMPTY_FORM = {
   raw_override: false,
   raw_config: '',
   enabled: true,
+  on_demand: false,
+  on_demand_idle_seconds: 60,
   apply_and_restart: true,
 };
 
@@ -181,6 +183,8 @@ export default function MultiplexesView({ onNotify }) {
     raw_override: Boolean(f.raw_override),
     raw_config: f.raw_config,
     enabled: Boolean(f.enabled),
+    on_demand: Boolean(f.on_demand),
+    on_demand_idle_seconds: Number(f.on_demand_idle_seconds || 60),
     apply_and_restart: Boolean(f.apply_and_restart),
   });
 
@@ -348,7 +352,14 @@ export default function MultiplexesView({ onNotify }) {
                       <StatusLed status={mux.service_status} />
                     </td>
                     <td className="px-3 py-2.5">
-                      <div className="font-semibold text-white">{mux.name}</div>
+                      <div className="font-semibold text-white">
+                        {mux.name}
+                        {mux.on_demand && (
+                          <span className="ml-1.5 rounded bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[9px] text-indigo-300">
+                            ON-DEMAND
+                          </span>
+                        )}
+                      </div>
                       <div className="font-mono text-[10px] text-slate-400">
                         {mux.config_path}
                         {mux.raw_override && (
@@ -918,6 +929,7 @@ export default function MultiplexesView({ onNotify }) {
                         ['filter_transport_error', 'filter_transport_error'],
                         ['sap', 'sap (anuncios SAP)'],
                         ['sort_eit', 'sort_eit (habilita EPG EIT)'],
+                        ['on_demand', 'on_demand (arranque solo con clientes)'],
                       ].map(([key, label]) => (
                         <label key={key} className="flex items-center gap-1.5 font-mono text-[11px]">
                           <input
@@ -929,6 +941,24 @@ export default function MultiplexesView({ onNotify }) {
                         </label>
                       ))}
                     </div>
+
+                    {form.on_demand && (
+                      <div className="mt-3 max-w-xs">
+                        <label className="mb-1 block text-[11px] text-indigo-300">
+                          Apagar tuner tras inactividad (segundos)
+                        </label>
+                        <input
+                          type="number"
+                          min={15}
+                          max={3600}
+                          value={form.on_demand_idle_seconds}
+                          onChange={(e) =>
+                            setForm({ ...form, on_demand_idle_seconds: e.target.value })
+                          }
+                          className="noc-input font-mono"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Section 5: Softcam / OSCam (scam_support + libdvbcsa) */}

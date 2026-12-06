@@ -133,6 +133,8 @@ class Multiplex(Base):
 
     config_path: Mapped[str] = mapped_column(String(255), default="")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    on_demand: Mapped[bool] = mapped_column(Boolean, default=False)
+    on_demand_idle_seconds: Mapped[int] = mapped_column(Integer, default=60)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
@@ -171,6 +173,9 @@ class Channel(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     failover_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     backup_url: Mapped[str] = mapped_column(String(512), default="")
+    backup_urls: Mapped[str] = mapped_column(Text, default="[]")  # JSON ordered list of N backup URLs
+    failover_return_delay: Mapped[int] = mapped_column(Integer, default=30)
+    failover_cc_threshold: Mapped[int] = mapped_column(Integer, default=50)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
     multiplex: Mapped["Multiplex"] = relationship("Multiplex", back_populates="channels")

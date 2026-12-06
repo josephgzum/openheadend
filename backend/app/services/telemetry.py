@@ -15,7 +15,7 @@ from app.models import Adapter, Channel, Multiplex
 from app.schemas import LiveStreamOut, SignalMetrics, SystemStatsOut
 from app.services.alerts import alert_manager
 from app.services.dvb_hardware import get_primary_server_ip
-from app.services.failover import failover_tracker
+from app.services.failover import failover_tracker, resolve_backup_urls
 from app.services.metrics_history import metrics_history
 from app.services.mumudvb_client import fetch_mumudvb_instance_metrics
 from app.services.systemd_manager import control_service, get_service_status
@@ -365,6 +365,9 @@ class TelemetryManager:
                     sort_order = (db_ch.sort_order or 0) if db_ch else int(ch.get("sort_order", 0))
                     failover_enabled = bool(db_ch.failover_enabled) if db_ch else bool(ch.get("failover_enabled", False))
                     backup_url = (db_ch.backup_url or "") if db_ch else ch.get("backup_url", "")
+                    b_urls = resolve_backup_urls(getattr(db_ch, "backup_urls", "[]") if db_ch else "[]", backup_url)
+                    return_delay = (getattr(db_ch, "failover_return_delay", 30) or 30) if db_ch else 30
+                    cc_thresh = (getattr(db_ch, "failover_cc_threshold", 50) or 50) if db_ch else 50
                     active_source = failover_tracker.get_source(ch_id) if ch_id else "primary"
 
                     http_url = f"http://{server_ip}:{m['port_http']}/bysid/{sid}" if m["unicast"] else ""
@@ -409,6 +412,9 @@ class TelemetryManager:
                         sort_order=sort_order,
                         failover_enabled=failover_enabled,
                         backup_url=backup_url,
+                        backup_urls=b_urls,
+                        failover_return_delay=return_delay,
+                        failover_cc_threshold=cc_thresh,
                         active_source=active_source,
                         pmt_pid=ch.get("pmt_pid"),
                         pcr_pid=ch.get("pcr_pid"),

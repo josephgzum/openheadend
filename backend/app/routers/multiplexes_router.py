@@ -93,6 +93,8 @@ def _serialize_multiplex(mux: Multiplex) -> MultiplexOut:
         raw_override=mux.raw_override,
         raw_config=mux.raw_config or disk_raw or generated,
         enabled=mux.enabled,
+        on_demand=bool(getattr(mux, "on_demand", False)),
+        on_demand_idle_seconds=getattr(mux, "on_demand_idle_seconds", 60) or 60,
         config_path=mux.config_path or str(get_config_path(mux.instance_name)),
         generated_config=generated,
         service_status=str(svc.get("status", "inactive")),
@@ -150,6 +152,8 @@ def _apply_payload_to_model(mux: Multiplex, payload: MultiplexBase, db: Session)
     mux.raw_override = payload.raw_override
     mux.raw_config = payload.raw_config
     mux.enabled = payload.enabled
+    mux.on_demand = payload.on_demand
+    mux.on_demand_idle_seconds = payload.on_demand_idle_seconds
 
 
 def sync_existing_multiplexes(db: Session) -> int:

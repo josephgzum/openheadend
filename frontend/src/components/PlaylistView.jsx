@@ -57,6 +57,7 @@ export default function PlaylistView({ telemetry, onNotify }) {
       setChannels(data);
       const map = {};
       data.forEach((c) => {
+        const urls = c.backup_urls && c.backup_urls.length > 0 ? c.backup_urls : c.backup_url ? [c.backup_url] : [];
         map[c.id] = {
           custom_name: c.custom_name || '',
           group_title: c.group_title || '',
@@ -65,6 +66,9 @@ export default function PlaylistView({ telemetry, onNotify }) {
           enabled: Boolean(c.enabled),
           failover_enabled: Boolean(c.failover_enabled),
           backup_url: c.backup_url || '',
+          backup_urls_text: urls.join('\n'),
+          failover_return_delay: c.failover_return_delay ?? 30,
+          failover_cc_threshold: c.failover_cc_threshold ?? 50,
         };
       });
       setChEdits(map);
@@ -129,6 +133,10 @@ export default function PlaylistView({ telemetry, onNotify }) {
     setSavingChId(ch.id);
     try {
       const form = chEdits[ch.id];
+      const backupUrls = String(form.backup_urls_text || form.backup_url || '')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       await api.updateChannel(ch.id, {
         custom_name: form.custom_name,
         group_title: form.group_title,
@@ -136,7 +144,10 @@ export default function PlaylistView({ telemetry, onNotify }) {
         sort_order: Number(form.sort_order || 0),
         enabled: Boolean(form.enabled),
         failover_enabled: Boolean(form.failover_enabled),
-        backup_url: form.backup_url,
+        backup_url: backupUrls[0] || '',
+        backup_urls: backupUrls,
+        failover_return_delay: Number(form.failover_return_delay || 30),
+        failover_cc_threshold: Number(form.failover_cc_threshold || 50),
       });
       onNotify?.(`Canal "${form.custom_name || ch.name}" guardado correctamente.`);
       await Promise.all([loadChannels(), loadPlaylist()]);
@@ -415,20 +426,52 @@ export default function PlaylistView({ telemetry, onNotify }) {
                               />
                               Conmutación automática
                             </label>
-                            {ch.active_source === 'backup' && (
-                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300">
-                                EN BACKUP
+                            {ch.active_source && ch.active_source !== 'primary' && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-300">
+                                EN {ch.active_source.replace('_', ' #')}
                               </span>
                             )}
                           </div>
                           {form.failover_enabled && (
-                            <input
-                              type="text"
-                              value={form.backup_url || ''}
-                              onChange={(e) => updateChField(ch.id, 'backup_url', e.target.value)}
-                              placeholder="http://127.0.0.1:4241/bysid/32 o udp://@239.x:1234"
-                              className="noc-input py-1 font-mono text-[11px]"
-                            />
+                            <div className="space-y-1.5">
+                              <textarea
+                                rows={2}
+                                value={form.backup_urls_text || ''}
+                                onChange={(e) =>
+                                  updateChField(ch.id, 'backup_urls_text', e.target.value)
+                                }
+                                placeholder={'1 URL por línea (orden de prioridad):\nhttp://127.0.0.1:4241/bysid/32\nsrt://backup:9000?mode=caller'}
+                                className="noc-input py-1 font-mono text-[10px] leading-snug"
+                              />
+                              <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
+                                <label className="flex items-center justify-between gap-1 text-slate-400">
+                                  <span>Retorno (s)</span>
+                                  <input
+                                    type="number"
+                                    min={5}
+                                    max={600}
+                                    value={form.failover_return_delay ?? 30}
+                                    onChange={(e) =>
+                                      updateChField(ch.id, 'failover_return_delay', e.target.value)
+                                    }
+                                    className="noc-input w-16 py-0.5 text-center font-mono text-[10px]"
+                                  />
+                                </label>
+                                <label className="flex items-center justify-between gap-1 text-slate-400">
+                                  <span>Max CC</span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={10000}
+                                    value={form.failover_cc_threshold ?? 50}
+                                    onChange={(e) =>
+                                      updateChField(ch.id, 'failover_cc_threshold', e.target.value)
+                                    }
+                                    className="noc-input w-16 py-0.5 text-center font-mono text-[10px]"
+                                  />
+                                </label>
+                              </div>
+                            </div>
                           )}
                         </td>
 

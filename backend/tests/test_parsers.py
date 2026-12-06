@@ -111,7 +111,7 @@ from app.services.epg_extractor import (
     extract_eit_from_ts_bytes,
     mjd_bcd_to_datetime,
 )
-from app.services.failover import FailoverTracker, parse_udp_url
+from app.services.failover import FailoverTracker, HysteresisGuard, parse_udp_url, resolve_backup_urls
 from app.services.frequency_plans import build_dvbv5_initial_file, frequency_to_isdbt_channel
 from app.services.http_play_security import check_access_rules, is_ip_allowed, validate_ip_whitelist
 from app.services.metrics_history import render_prometheus_metrics
@@ -806,6 +806,23 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertIn("/tmp/dvb_hls/index.m3u8", dvb_cmd)
 
         self.assertEqual(parse_ffmpeg_bitrate_kbps("frame= 120 fps=30 bitrate=4821.3kbits/s speed=1.0x"), 4821.3)
+
+    def test_multisource_failover_and_hysteresis(self):
+        urls = resolve_backup_urls(
+            '["http://127.0.0.1:4241/bysid/32", "srt://backup:9000?mode=caller"]',
+            legacy_backup_url="http://127.0.0.1:4241/bysid/32",
+        )
+        self.assertEqual(urls, ["http://127.0.0.1:4241/bysid/32", "srt://backup:9000?mode=caller"])
+
+        hg = HysteresisGuard(return_delay_sec=30.0)
+        self.assertFalse(hg.update(True, now=100.0))
+        self.assertFalse(hg.update(True, now=120.0))
+        # Dip resets hysteresis timer
+        self.assertFalse(hg.update(False, now=125.0))
+        self.assertFalse(hg.update(True, now=130.0))
+        self.assertFalse(hg.update(True, now=155.0))
+        # Continuous 30s healthy -> allows failback!
+        self.assertTrue(hg.update(True, now=160.0))
 
 
 if __name__ == "__main__":

@@ -76,12 +76,17 @@ def _run_sqlite_migrations() -> None:
         ("multiplexes", "decsa_delay", "INTEGER NOT NULL DEFAULT 500000"),
         ("multiplexes", "send_delay", "INTEGER NOT NULL DEFAULT 1500000"),
         ("multiplexes", "dont_send_scrambled", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("multiplexes", "on_demand", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("multiplexes", "on_demand_idle_seconds", "INTEGER NOT NULL DEFAULT 60"),
         ("channels", "custom_name", "VARCHAR(128) NOT NULL DEFAULT ''"),
         ("channels", "group_title", "VARCHAR(128) NOT NULL DEFAULT ''"),
         ("channels", "tvg_logo", "VARCHAR(512) NOT NULL DEFAULT ''"),
         ("channels", "sort_order", "INTEGER NOT NULL DEFAULT 0"),
         ("channels", "failover_enabled", "BOOLEAN NOT NULL DEFAULT 0"),
         ("channels", "backup_url", "VARCHAR(512) NOT NULL DEFAULT ''"),
+        ("channels", "backup_urls", "TEXT NOT NULL DEFAULT '[]'"),
+        ("channels", "failover_return_delay", "INTEGER NOT NULL DEFAULT 30"),
+        ("channels", "failover_cc_threshold", "INTEGER NOT NULL DEFAULT 50"),
     ]
     with engine.begin() as conn:
         for table, column, col_def in migrations:

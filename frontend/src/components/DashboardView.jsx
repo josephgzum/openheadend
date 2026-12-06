@@ -331,16 +331,18 @@ export default function DashboardView({
                                 <Lock className="h-2.5 w-2.5" /> CA
                               </span>
                             )}
-                            {stream.failover_enabled && stream.backup_url && (
+                            {stream.failover_enabled && (stream.backup_url || (stream.backup_urls && stream.backup_urls.length > 0)) && (
                               <span
-                                title={`Respaldo: ${stream.backup_url}`}
-                                className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                                  stream.active_source === 'backup'
+                                title={`Respaldos (${stream.backup_urls?.length || 1}): ${(stream.backup_urls || [stream.backup_url]).join(' → ')}`}
+                                className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase ${
+                                  stream.active_source && stream.active_source !== 'primary'
                                     ? 'bg-amber-500/20 text-amber-300'
                                     : 'bg-cyan-500/15 text-cyan-300'
                                 }`}
                               >
-                                {stream.active_source === 'backup' ? 'EN BACKUP' : 'FAILOVER'}
+                                {stream.active_source && stream.active_source !== 'primary'
+                                  ? `EN ${stream.active_source.replace('_', ' #')}`
+                                  : `FAILOVER (${stream.backup_urls?.length || 1})`}
                               </span>
                             )}
                           </div>
