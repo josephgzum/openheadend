@@ -282,6 +282,18 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   deleteIptvClient: (id) => apiRequest(`/api/iptv-clients/${id}`, { method: 'DELETE' }),
+  getTlsStatus: () => apiRequest('/api/tls/status'),
+  updateTlsConfig: (payload) =>
+    apiRequest('/api/tls/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  generateSelfSignedCert: (payload) =>
+    apiRequest('/api/tls/generate-self-signed', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  restartPanelService: () => apiRequest('/api/tls/restart-panel', { method: 'POST' }),
   getLogs: (instance, lines = 200, level = 'ALL') =>
     apiRequest(`/api/logs/${instance}?lines=${lines}&level=${level}`),
 };

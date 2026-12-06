@@ -3,7 +3,9 @@
 Runnable with either `pytest` or standard `python3 -m unittest` without external packages.
 """
 
+import shutil
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -139,6 +141,14 @@ from app.services.sessions import SessionManager
 from app.services.stream_analyzer import parse_ffprobe_output
 from app.services.systemd_manager import ensure_mumudvb_runtime_directory_in_unit
 from app.services.telemetry import TunerWatchdog
+from app.services.tls_manager import (
+    generate_self_signed_cert,
+    inspect_certificate,
+    load_tls_config,
+    save_tls_config,
+    validate_cert_key_pair,
+    validate_pem_strings,
+)
 
 
 class TestOpenHeadendParsers(unittest.TestCase):
@@ -841,6 +851,51 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertEqual(sm.count_user_sessions("xui_01"), 1)
         sm.close_session(s2.session_id)
         self.assertEqual(len(sm.list_sessions()), 0)
+
+    def test_tls_manager_config_validation_and_self_signed(self):
+        with tempfile.TemporaryDirectory(prefix="openheadend_tls_test_") as tmp:
+            tmp_path = Path(tmp)
+            cfg_file = tmp_path / "tls_config.json"
+
+            # Default config disabled
+            cfg = load_tls_config(cfg_file)
+            self.assertFalse(cfg["enabled"])
+
+            # Save and reload
+            saved = save_tls_config(
+                {"enabled": True, "cert_path": "/tmp/a.crt", "key_path": "/tmp/a.key"},
+                cfg_file,
+            )
+            self.assertTrue(saved["enabled"])
+            reloaded = load_tls_config(cfg_file)
+            self.assertEqual(reloaded["cert_path"], "/tmp/a.crt")
+
+            # Reject malformed PEMs
+            ok_bad, _msg = validate_pem_strings("not a cert", "not a key")
+            self.assertFalse(ok_bad)
+
+            # Generate self-signed cert when openssl is installed
+            if shutil.which("openssl"):
+                ok, cpath, kpath, _ = generate_self_signed_cert(
+                    common_name="headend.local",
+                    extra_sans="10.0.0.5, tv.example.com",
+                    days=365,
+                    certs_dir=tmp_path / "certs",
+                )
+                self.assertTrue(ok)
+                valid_pair, _ = validate_cert_key_pair(cpath, kpath)
+                self.assertTrue(valid_pair)
+
+                meta = inspect_certificate(cpath)
+                self.assertTrue(meta["exists"])
+                self.assertIn("headend.local", meta["subject"])
+                self.assertIsNotNone(meta["days_remaining"])
+
+                ok_pem, _ = validate_pem_strings(
+                    Path(cpath).read_text(encoding="utf-8"),
+                    Path(kpath).read_text(encoding="utf-8"),
+                )
+                self.assertTrue(ok_pem)
 
 
 if __name__ == "__main__":

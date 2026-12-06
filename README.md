@@ -20,10 +20,11 @@ Diseñada y probada para cabeceras IPTV de producción con tarjetas multi-tuner 
 - **Métricas RF dinámicas:** Barras de potencia (`dBm`) y calidad `C/N` (`dB` y `%`) leídas en vivo desde `/monitor/signal_power.json` y `/channels_list.json` de cada instancia MuMuDVB 2.1.0, junto con bitrate real (`kbps`/`Mbps`) y contador de errores CC (*Continuity Counter*).
 - **Acciones rápidas por canal:** Copiar URL HTTP Unicast, copiar URL UDP/Multicast, **reproductor web integrado (`mpegts.js` / `hls.js`)** mediante proxy CORS-safe y reinicio rápido de tuner.
 
-### Gestión de Hardware DVB (Adaptadores)
-- Detección automática mediante `mumudvb -l`, `/dev/dvb/adapter*` y `dvb-fe-tool`.
+### Gestión de Hardware DVB (Adaptadores) y Fijado Persistente (`udev`)
+- Detección automática mediante `mumudvb -l`, `/dev/dvb/adapter*`, `dvb-fe-tool` y atributos `sysfs` (bus PCI, serial USB y dirección MAC).
+- **Fijado persistente anti-reordenamiento (`udev` + `modprobe.d`):** Genera `/etc/udev/rules.d/99-openheadend-dvb.rules` y `/etc/modprobe.d/openheadend-dvb.conf` para evitar que los adaptadores cambien de orden al reiniciar el servidor.
 - Alias descriptivos por sintonizador, selección de estándar activo (`ISDBT`, `DVBT`, `DVBT2`, `DVBS`, `DVBS2`, `DVBC_ANNEX_A`) y control completo de unidades `systemd` (`start`, `stop`, `restart`, `enable`/`disable`).
-- **Herramienta 1-Click para tarjetas TBS dual-frontend:** Crea automáticamente los enlaces simbólicos `demux1`, `dvr1` y `net1` requeridos para operar `frontend1` en modo satélite DVB-S/S2.
+- **Herramienta 1-Click para tarjetas TBS dual-frontend:** Crea y persiste automáticamente los enlaces simbólicos `demux1`, `dvr1` y `net1` requeridos para operar `frontend1` en modo satélite DVB-S/S2.
 
 ### Escáner de Frecuencias (`dvbv5-scan` Wizard)
 - Detección automática de adaptador ocupado con `fuser` y opción en un clic para detener temporalmente `mumudvb@tunerX` antes de escanear.
@@ -38,13 +39,17 @@ Diseñada y probada para cabeceras IPTV de producción con tarjetas multi-tuner 
 - **Constructor visual de `/etc/mumudvb/configs/tunerX.conf`:** Salida HTTP Unicast, salida **UDP Push / Multicast** para **XUI / Xtream UI / Flussonic** (`autoconf_ip4`, `autoconf_multicast_port=10000+%number`, `multicast_auto_join=0`, `multicast_ttl`), `dvr_thread=1`, buffers y reescritura de tablas (`rewrite_pat`, `rewrite_pmt`, `rewrite_sdt`).
 - **Editor `.conf` crudo avanzado** e **importación automática** de archivos `.conf` ya existentes en producción sin sobrescribirlos.
 
-### Exportación IPTV, EPG XMLTV, Alertas, Métricas y Seguridad
-- **Playlist M3U Maestra dinámica + HTTP Play (`/api/streams/play/{id}`):** personalización de nombres, grupos, logos (`tvg-logo`), orden, seguridad por token/IP y **Failover automático** Primario → Respaldo.
+### Exportación IPTV, IP Restream, Failover, Sesiones, EPG y HTTPS/TLS
+- **IP Restream & Salida HLS / SRT sin transcodificar (`-c copy`):** Captura flujos de red **HTTP MPEG-TS, UDP/RTP Multicast, HLS, RTSP y SRT (caller/listener)** y entrega en **HLS (`.m3u8`)** tanto para canales IP como DVB (`/api/hls/dvb/{id}/index.m3u8`), además de reenvío UDP/SRT.
+- **Playlist M3U Maestra dinámica + HTTP Play (`/api/streams/play/{id}`):** personalización de nombres, grupos, logos (`tvg-logo`), orden y modos `?mode=play|http|udp|hls`.
+- **Failover Multi-Fuente con Histéresis + Arranque Bajo Demanda (`on_demand`):** Lista ordenada de N fuentes de respaldo (HTTP, UDP, SRT, RTSP, HLS), retorno automático estabilizado sin *flapping* y sintonización bajo demanda que enciende/apaga el tuner automáticamente según haya clientes conectados.
+- **Sesiones en Vivo, Clientes IPTV y Usuarios del Panel:** Monitor en tiempo real de clientes conectados con botón **Kick** instantáneo, webhooks de inicio/cierre de sesión, cuentas IPTV (`user`/`pass`) con límite de conexiones simultáneas (`max_connections`) y gestión visual de usuarios del panel (`admin`, `operator`, `viewer`).
+- **HTTPS / TLS Nativo en el Puerto 8000:** Soporte para certificados propios o **Let's Encrypt** (por ruta en disco o pegado PEM), generador **autofirmado RSA 2048 con SANs en 1 clic**, WebSockets `wss://` automáticos y *fallback* seguro a HTTP anti-bloqueo.
 - **Analizador de Stream & PIDs en vivo (estilo `astra --analyze`):** tabla de PIDs MPEG-TS (Dec/Hex), diagnóstico RF crudo e inspección profunda opcional con `ffprobe` (resolución, códec, FPS y pistas de audio).
 - **Watchdog Automático + Hook `systemd-sleep`:** reinicio automático de tuners congelados en `0 kbps` y recuperación limpia de tarjetas PCIe TBS (`tbsecp3`) tras suspensión.
 - **Alertas NOC en tiempo real:** notificaciones por **Telegram Bot** y **Webhooks** (Discord/Slack/JSON) ante pérdida RF, `C/N` bajo, picos CC o reinicios Watchdog.
 - **Historial 24h, Sparklines y Prometheus (`/metrics`):** gráficos de 1h/6h/24h de `C/N`, Bitrate y CC + exportación estándar para Grafana / Prometheus / Zabbix.
-- **Softcam / OSCam (`scam_support=1` + `libdvbcsa`)** y **Guía EPG DVB EIT → XMLTV (`/api/epg/guide.xml`)** sincronizada con `tvg-id`.
+- **Softcam / OSCam (`scam_support=1` + `libdvbcsa`)** con servicio sidecar opcional (`--with-oscam`), soporte Newcamd/CCcam/BISS y **Guía EPG DVB EIT → XMLTV (`/api/epg/guide.xml`)** sincronizada con `tvg-id`.
 - **Backup / Migración JSON en 1 clic**, visor `journalctl -f` en vivo y autenticación **JWT + `bcrypt`**.
 
 ---
@@ -84,6 +89,7 @@ El instalador configura automáticamente:
 | **Usuario inicial** | `admin` |
 | **Contraseña inicial** | `admin` *(cámbiela desde el icono de llave en el menú lateral)* |
 | **Playlist M3U (HTTP)** | `http://<IP_DEL_SERVIDOR>:8000/api/playlist/master.m3u` |
+| **Playlist M3U (HLS `.m3u8`)** | `http://<IP_DEL_SERVIDOR>:8000/api/playlist/master.m3u?mode=hls` |
 | **Playlist M3U (UDP)** | `http://<IP_DEL_SERVIDOR>:8000/api/playlist/master.m3u?mode=udp` |
 | **Solo canales ON AIR** | `http://<IP_DEL_SERVIDOR>:8000/api/playlist/master.m3u?online=true` |
 | **Guía EPG (XMLTV)** | `http://<IP_DEL_SERVIDOR>:8000/api/epg/guide.xml` |

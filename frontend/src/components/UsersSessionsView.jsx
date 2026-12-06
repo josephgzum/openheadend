@@ -1,14 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
+  CheckCircle2,
   Copy,
   Edit3,
   KeyRound,
+  Lock,
   Plus,
   RefreshCw,
+  RotateCw,
   Save,
   Shield,
+  Sparkles,
   Trash2,
+  Unlock,
   UserPlus,
   Users,
   UserX,
@@ -60,6 +66,25 @@ export default function UsersSessionsView({ currentUser, onNotify }) {
   const [userModal, setUserModal] = useState(false);
   const [newUser, setNewUser] = useState({ username: '', password: '', role: 'operator' });
 
+  // HTTPS / TLS State
+  const [tlsStatus, setTlsStatus] = useState(null);
+  const [tlsForm, setTlsForm] = useState({
+    enabled: false,
+    mode: 'paths', // 'paths' | 'pem'
+    cert_path: '',
+    key_path: '',
+    cert_pem: '',
+    key_pem: '',
+  });
+  const [selfSignedForm, setSelfSignedForm] = useState({
+    common_name: '',
+    extra_sans: '',
+    days: 3650,
+    enable_now: true,
+  });
+  const [tlsBusy, setTlsBusy] = useState(false);
+  const [restartBanner, setRestartBanner] = useState(null);
+
   const loadSessions = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
@@ -92,10 +117,30 @@ export default function UsersSessionsView({ currentUser, onNotify }) {
     }
   };
 
+  const loadTlsStatus = async () => {
+    try {
+      const st = await api.getTlsStatus();
+      setTlsStatus(st);
+      setTlsForm((prev) => ({
+        ...prev,
+        enabled: Boolean(st.enabled),
+        cert_path: st.cert_path || '',
+        key_path: st.key_path || '',
+      }));
+      setSelfSignedForm((prev) => ({
+        ...prev,
+        common_name: prev.common_name || st.server_ip || '',
+      }));
+    } catch {
+      // ignore if endpoint unavailable
+    }
+  };
+
   useEffect(() => {
     loadSessions(false);
     loadClientsAndSettings();
     loadPanelUsers();
+    loadTlsStatus();
     const timer = setInterval(() => loadSessions(true), 3000);
     return () => clearInterval(timer);
   }, []);
@@ -208,6 +253,82 @@ export default function UsersSessionsView({ currentUser, onNotify }) {
     }
   };
 
+  const handleSaveTlsConfig = async (e) => {
+    e.preventDefault();
+    setTlsBusy(true);
+    try {
+      const payload = {
+        enabled: Boolean(tlsForm.enabled),
+        cert_path: tlsForm.cert_path,
+        key_path: tlsForm.key_path,
+      };
+      if (tlsForm.mode === 'pem' && (tlsForm.cert_pem.trim() || tlsForm.key_pem.trim())) {
+        payload.cert_pem = tlsForm.cert_pem;
+        payload.key_pem = tlsForm.key_pem;
+      }
+      const res = await api.updateTlsConfig(payload);
+      setTlsStatus(res);
+      setTlsForm((prev) => ({
+        ...prev,
+        enabled: Boolean(res.enabled),
+        cert_path: res.cert_path || '',
+        key_path: res.key_path || '',
+        cert_pem: '',
+        key_pem: '',
+        mode: 'paths',
+      }));
+      onNotify?.(res.message || 'Configuración HTTPS/TLS guardada.');
+    } catch (err) {
+      onNotify?.(err.message || 'Error guardando configuración TLS', 'error');
+    } finally {
+      setTlsBusy(false);
+    }
+  };
+
+  const handleGenerateSelfSigned = async (e) => {
+    e.preventDefault();
+    setTlsBusy(true);
+    try {
+      const res = await api.generateSelfSignedCert({
+        common_name: selfSignedForm.common_name.trim() || undefined,
+        extra_sans: selfSignedForm.extra_sans.trim() || undefined,
+        days: Number(selfSignedForm.days || 3650),
+        enable_now: Boolean(selfSignedForm.enable_now),
+      });
+      setTlsStatus(res);
+      setTlsForm((prev) => ({
+        ...prev,
+        enabled: Boolean(res.enabled),
+        cert_path: res.cert_path || '',
+        key_path: res.key_path || '',
+      }));
+      onNotify?.(res.message || 'Certificado autofirmado generado.');
+    } catch (err) {
+      onNotify?.(err.message || 'Error generando certificado autofirmado', 'error');
+    } finally {
+      setTlsBusy(false);
+    }
+  };
+
+  const handleRestartPanel = async () => {
+    if (!window.confirm('¿Reiniciar el servicio web de OpenHeadend para aplicar el cambio HTTP/HTTPS?')) {
+      return;
+    }
+    setTlsBusy(true);
+    try {
+      const res = await api.restartPanelService();
+      setRestartBanner({
+        targetUrl: res.target_url,
+        willUseHttps: res.will_use_https,
+      });
+      onNotify?.(res.message || 'Reiniciando servicio OpenHeadend...');
+    } catch (err) {
+      onNotify?.(err.message || 'Error reiniciando el panel', 'error');
+    } finally {
+      setTlsBusy(false);
+    }
+  };
+
   const copyClientM3u = async (url, username) => {
     const ok = await copyToClipboard(url);
     onNotify?.(
@@ -235,6 +356,7 @@ export default function UsersSessionsView({ currentUser, onNotify }) {
             { id: 'sessions', label: `Sesiones Activas (${sessionsData.total})`, icon: Activity },
             { id: 'clients', label: `Clientes IPTV (${clients.length})`, icon: KeyRound },
             { id: 'panel_users', label: `Usuarios Panel (${panelUsers.length})`, icon: Shield },
+            { id: 'tls', label: tlsStatus?.running_https ? 'HTTPS / TLS (Activo)' : 'HTTPS / TLS', icon: Lock },
           ].map((tab) => {
             const Icon = tab.icon;
             return (
@@ -508,6 +630,295 @@ export default function UsersSessionsView({ currentUser, onNotify }) {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB 4: NATIVE HTTPS / TLS */}
+      {subTab === 'tls' && (
+        <div className="space-y-4">
+          {/* Status Banner */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#1f2a3d] bg-[#111827] px-4 py-3">
+            <div className="flex items-center gap-3">
+              {tlsStatus?.running_https ? (
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                  <Lock className="h-4 w-4" />
+                </div>
+              ) : (
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-400">
+                  <Unlock className="h-4 w-4" />
+                </div>
+              )}
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-white">
+                    Protocolo Actual del Panel: {tlsStatus?.running_https ? 'HTTPS (TLS Nativo)' : 'HTTP (Sin Cifrar)'}
+                  </span>
+                  {tlsStatus?.pair_valid ? (
+                    <span className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                      <CheckCircle2 className="h-3 w-3" /> Cert/Key Válidos
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 font-mono text-[10px] text-rose-300">
+                      <AlertTriangle className="h-3 w-3" /> Sin Certificado Válido
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                  {tlsStatus?.cert_info?.exists
+                    ? `CN: ${tlsStatus.cert_info.subject || '-'} · Expira: ${tlsStatus.cert_info.not_after || '-'} (${tlsStatus.cert_info.days_remaining ?? '?'} días)`
+                    : tlsStatus?.pair_message || 'Genera un certificado autofirmado en 1 clic o apunta a tus archivos Let’s Encrypt.'}
+                </p>
+              </div>
+            </div>
+
+            {currentUser?.role === 'admin' && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={loadTlsStatus}
+                  className="noc-btn-secondary text-xs"
+                  title="Refrescar estado TLS"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={tlsBusy}
+                  onClick={handleRestartPanel}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
+                    tlsStatus?.restart_required
+                      ? 'border-amber-500/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                      : 'border-[#24324a] bg-[#0e1420] text-slate-300 hover:border-blue-500/40 hover:text-white'
+                  }`}
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                  {tlsStatus?.restart_required ? 'Reiniciar Panel para Aplicar' : 'Reiniciar Panel'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {restartBanner && (
+            <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-200">
+              <p className="font-semibold">
+                El servicio OpenHeadend se está reiniciando en modo {restartBanner.willUseHttps ? 'HTTPS' : 'HTTP'}.
+              </p>
+              <p className="mt-1 text-sky-300/90">
+                Espera 3-4 segundos y abre el panel en:{' '}
+                <a
+                  href={restartBanner.targetUrl}
+                  className="font-mono font-bold underline hover:text-white"
+                >
+                  {restartBanner.targetUrl}
+                </a>
+                {restartBanner.willUseHttps &&
+                  ' (si usas certificado autofirmado, acepta la advertencia de seguridad del navegador).'}
+              </p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Left: TLS Config Form (Paths or PEM Upload) */}
+            <form
+              onSubmit={handleSaveTlsConfig}
+              className="space-y-3 rounded-lg border border-[#1f2a3d] bg-[#111827] p-4"
+            >
+              <div className="flex items-center justify-between border-b border-[#1f2a3d] pb-2.5">
+                <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-white">
+                  <Lock className="h-3.5 w-3.5 text-sky-400" />
+                  Configuración SSL / TLS (Puerto {tlsStatus?.port || 8000})
+                </h3>
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={tlsForm.enabled}
+                    onChange={(e) => setTlsForm((f) => ({ ...f, enabled: e.target.checked }))}
+                    disabled={currentUser?.role !== 'admin'}
+                  />
+                  Habilitar HTTPS
+                </label>
+              </div>
+
+              <div className="flex rounded-md border border-[#24324a] bg-[#0b101b] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setTlsForm((f) => ({ ...f, mode: 'paths' }))}
+                  className={`flex-1 rounded py-1 font-medium transition ${
+                    tlsForm.mode === 'paths' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Rutas en Disco (Let&apos;s Encrypt / Local)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTlsForm((f) => ({ ...f, mode: 'pem' }))}
+                  className={`flex-1 rounded py-1 font-medium transition ${
+                    tlsForm.mode === 'pem' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Pegar Certificado PEM
+                </button>
+              </div>
+
+              {tlsForm.mode === 'paths' ? (
+                <div className="space-y-2.5 text-xs">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">
+                      Ruta del Certificado (.crt / fullchain.pem)
+                    </label>
+                    <input
+                      type="text"
+                      value={tlsForm.cert_path}
+                      onChange={(e) => setTlsForm((f) => ({ ...f, cert_path: e.target.value }))}
+                      placeholder="/etc/letsencrypt/live/tudominio.com/fullchain.pem"
+                      className="noc-input font-mono text-xs"
+                      disabled={currentUser?.role !== 'admin'}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">
+                      Ruta de la Llave Privada (.key / privkey.pem)
+                    </label>
+                    <input
+                      type="text"
+                      value={tlsForm.key_path}
+                      onChange={(e) => setTlsForm((f) => ({ ...f, key_path: e.target.value }))}
+                      placeholder="/etc/letsencrypt/live/tudominio.com/privkey.pem"
+                      className="noc-input font-mono text-xs"
+                      disabled={currentUser?.role !== 'admin'}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5 text-xs">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">
+                      Certificado PEM (-----BEGIN CERTIFICATE-----)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={tlsForm.cert_pem}
+                      onChange={(e) => setTlsForm((f) => ({ ...f, cert_pem: e.target.value }))}
+                      placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"
+                      className="noc-input font-mono text-[11px]"
+                      disabled={currentUser?.role !== 'admin'}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">
+                      Llave Privada PEM (-----BEGIN PRIVATE KEY-----)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={tlsForm.key_pem}
+                      onChange={(e) => setTlsForm((f) => ({ ...f, key_pem: e.target.value }))}
+                      placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"
+                      className="noc-input font-mono text-[11px]"
+                      disabled={currentUser?.role !== 'admin'}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-500">
+                Protección anti-bloqueo: si el certificado faltase al arrancar, OpenHeadend caerá automáticamente a HTTP
+                para que nunca pierdas acceso al panel. WebSockets cambia a <code className="text-sky-300">wss://</code>{' '}
+                automáticamente.
+              </p>
+
+              {currentUser?.role === 'admin' && (
+                <button type="submit" disabled={tlsBusy} className="noc-btn-primary w-full justify-center">
+                  <Save className="h-3.5 w-3.5" /> Guardar Configuración TLS
+                </button>
+              )}
+            </form>
+
+            {/* Right: 1-Click Self-Signed Certificate Generator */}
+            <form
+              onSubmit={handleGenerateSelfSigned}
+              className="space-y-3 rounded-lg border border-[#1f2a3d] bg-[#111827] p-4"
+            >
+              <div className="border-b border-[#1f2a3d] pb-2.5">
+                <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-white">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                  Generador Rápido Autofirmado (RSA 2048 + SANs)
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Ideal para redes LAN/VPN sin dominio público. Incluye automáticamente tu IP local y{' '}
+                  <code className="text-slate-300">localhost</code>.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="mb-1 block text-[11px] text-slate-400">Common Name (IP o Dominio)</label>
+                  <input
+                    type="text"
+                    value={selfSignedForm.common_name}
+                    onChange={(e) => setSelfSignedForm((f) => ({ ...f, common_name: e.target.value }))}
+                    placeholder={tlsStatus?.server_ip || '192.168.1.4'}
+                    className="noc-input font-mono text-xs"
+                    disabled={currentUser?.role !== 'admin'}
+                  />
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="mb-1 block text-[11px] text-slate-400">Validez (días)</label>
+                  <input
+                    type="number"
+                    min={30}
+                    max={3650}
+                    value={selfSignedForm.days}
+                    onChange={(e) => setSelfSignedForm((f) => ({ ...f, days: e.target.value }))}
+                    className="noc-input font-mono text-xs"
+                    disabled={currentUser?.role !== 'admin'}
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    SANs adicionales (IPs o dominios separados por coma)
+                  </label>
+                  <input
+                    type="text"
+                    value={selfSignedForm.extra_sans}
+                    onChange={(e) => setSelfSignedForm((f) => ({ ...f, extra_sans: e.target.value }))}
+                    placeholder="headend.miisp.com, 10.0.0.5"
+                    className="noc-input font-mono text-xs"
+                    disabled={currentUser?.role !== 'admin'}
+                  />
+                </div>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={selfSignedForm.enable_now}
+                  onChange={(e) => setSelfSignedForm((f) => ({ ...f, enable_now: e.target.checked }))}
+                  disabled={currentUser?.role !== 'admin'}
+                />
+                Activar HTTPS automáticamente al generar el certificado
+              </label>
+
+              {currentUser?.role === 'admin' && (
+                <button type="submit" disabled={tlsBusy} className="noc-btn-secondary w-full justify-center">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-400" /> Generar Certificado Autofirmado
+                </button>
+              )}
+
+              {tlsStatus?.cert_info?.exists && (
+                <div className="rounded border border-[#1f2a3d] bg-[#0b101b] p-2.5 font-mono text-[10px] text-slate-400 space-y-1">
+                  <div>
+                    <span className="text-slate-500">CERT:</span> {tlsStatus.cert_path}
+                  </div>
+                  <div>
+                    <span className="text-slate-500">ISSUER:</span> {tlsStatus.cert_info.issuer || '-'}
+                  </div>
+                  <div>
+                    <span className="text-slate-500">VENCE:</span> {tlsStatus.cert_info.not_after || '-'}
+                  </div>
+                </div>
+              )}
+            </form>
           </div>
         </div>
       )}

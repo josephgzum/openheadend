@@ -23,6 +23,7 @@ from app.routers import (
     sessions_router,
     softcam_router,
     streams_router,
+    tls_router,
     ws_router,
 )
 from app.services.restream_manager import restream_manager
@@ -85,6 +86,7 @@ app.include_router(sessions_router.router)
 app.include_router(alerts_router.router)
 app.include_router(epg_router.router)
 app.include_router(softcam_router.router)
+app.include_router(tls_router.router)
 app.include_router(backup_router.router)
 app.include_router(logs_router.router)
 app.include_router(ws_router.router)

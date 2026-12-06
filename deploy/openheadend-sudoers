@@ -10,7 +10,8 @@ Cmnd_Alias OPENHEADEND_SYSTEMCTL = \
     /bin/systemctl stop openheadend-oscam.service, \
     /bin/systemctl restart openheadend-oscam.service, \
     /bin/systemctl enable openheadend-oscam.service, \
-    /bin/systemctl disable openheadend-oscam.service
+    /bin/systemctl disable openheadend-oscam.service, \
+    /bin/systemctl restart openheadend.service
 
 Cmnd_Alias OPENHEADEND_DVB_SYMLINKS = \
     /bin/ln -sf /dev/dvb/adapter*/demux0 /dev/dvb/adapter*/demux1, \
