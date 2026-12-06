@@ -399,6 +399,55 @@ class SoftcamOut(SoftcamBase):
     updated_at: datetime
 
 
+# --- Network / IP Restream (HTTP, UDP, HLS, RTSP, SRT) ---
+
+class NetworkStreamBase(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    group_title: str = Field(default="IP Streams", max_length=128)
+    tvg_logo: str = Field(default="", max_length=512)
+    enabled: bool = True
+
+    input_protocol: str = Field(default="http", pattern="^(http|udp|hls|rtsp|srt)$")
+    input_url: str = Field(..., min_length=4, max_length=1024)
+    backup_input_url: str = Field(default="", max_length=1024)
+    rtsp_transport: str = Field(default="tcp", pattern="^(tcp|udp)$")
+    srt_latency_ms: int = Field(default=200, ge=20, le=5000)
+    srt_passphrase: str = Field(default="", max_length=128)
+
+    output_http_ts: bool = True
+    output_hls: bool = True
+    output_udp_enabled: bool = False
+    output_udp_url: str = Field(default="", max_length=512)
+    output_srt_enabled: bool = False
+    output_srt_url: str = Field(default="", max_length=512)
+
+    include_in_m3u: bool = True
+    on_demand: bool = False
+
+
+class NetworkStreamCreateRequest(NetworkStreamBase):
+    start_now: bool = True
+
+
+class NetworkStreamUpdateRequest(NetworkStreamBase):
+    restart_now: bool = True
+
+
+class NetworkStreamOut(NetworkStreamBase):
+    id: int
+    slug: str
+    status: str = "OFFLINE"  # ON_AIR | TUNING | ERROR | OFFLINE
+    pid: int = 0
+    bitrate_kbps: float = 0.0
+    uptime_seconds: int = 0
+    restarts: int = 0
+    last_error: str = ""
+    play_url: str = ""
+    hls_url: str = ""
+    created_at: datetime
+    updated_at: datetime
+
+
 # --- Channel Customization, Failover, HTTP Play Security & Backup ---
 
 class ChannelMetadataUpdateRequest(BaseModel):

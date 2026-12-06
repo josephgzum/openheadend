@@ -7,6 +7,7 @@ import DashboardView from './components/DashboardView.jsx';
 import AdaptersView from './components/AdaptersView.jsx';
 import ScannerView from './components/ScannerView.jsx';
 import MultiplexesView from './components/MultiplexesView.jsx';
+import RestreamView from './components/RestreamView.jsx';
 import SoftcamView from './components/SoftcamView.jsx';
 import PlaylistView from './components/PlaylistView.jsx';
 import EpgView from './components/EpgView.jsx';
@@ -172,6 +173,9 @@ export default function App() {
         {activeTab === 'adapters' && <AdaptersView onNotify={notify} />}
         {activeTab === 'scanner' && <ScannerView onNotify={notify} onNavigate={setActiveTab} />}
         {activeTab === 'multiplexes' && <MultiplexesView onNotify={notify} />}
+        {activeTab === 'restreams' && (
+          <RestreamView onPreviewStream={setPreviewStream} onNotify={notify} />
+        )}
         {activeTab === 'softcams' && <SoftcamView onNotify={notify} />}
         {activeTab === 'playlist' && <PlaylistView telemetry={telemetry} onNotify={notify} />}
         {activeTab === 'epg' && <EpgView telemetry={telemetry} onNotify={notify} />}

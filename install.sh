@@ -34,6 +34,7 @@ apt-get install -y -qq \
     python3-venv \
     python3-pip \
     dvb-tools \
+    ffmpeg \
     psmisc \
     curl \
     ca-certificates \

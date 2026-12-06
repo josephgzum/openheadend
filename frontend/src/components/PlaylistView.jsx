@@ -245,6 +245,14 @@ export default function PlaylistView({ telemetry, onNotify }) {
                   HTTP Directo (MuMuDVB)
                 </button>
                 <button
+                  onClick={() => setMode('hls')}
+                  className={`rounded px-3 py-1 font-mono text-[11px] font-semibold ${
+                    mode === 'hls' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  HLS (.m3u8)
+                </button>
+                <button
                   onClick={() => setMode('udp')}
                   className={`rounded px-3 py-1 font-mono text-[11px] font-semibold ${
                     mode === 'udp' ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'

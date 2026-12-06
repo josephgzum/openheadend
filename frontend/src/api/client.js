@@ -247,6 +247,20 @@ export const api = {
       body: JSON.stringify({ action }),
     }),
   previewSoftcamConfigs: () => apiRequest('/api/softcams/preview-configs'),
+  listRestreams: () => apiRequest('/api/restreams'),
+  createRestream: (payload) =>
+    apiRequest('/api/restreams', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateRestream: (id, payload) =>
+    apiRequest(`/api/restreams/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteRestream: (id) => apiRequest(`/api/restreams/${id}`, { method: 'DELETE' }),
+  restreamAction: (id, action) =>
+    apiRequest(`/api/restreams/${id}/action?action=${action}`, { method: 'POST' }),
   getLogs: (instance, lines = 200, level = 'ALL') =>
     apiRequest(`/api/logs/${instance}?lines=${lines}&level=${level}`),
 };

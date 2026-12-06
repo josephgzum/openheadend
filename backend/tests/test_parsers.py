@@ -94,6 +94,7 @@ if "app.database" not in sys.modules:
     fake_models.Channel = object
     fake_models.EpgProgram = object
     fake_models.Multiplex = object
+    fake_models.NetworkStream = object
     fake_models.ScanJob = object
     fake_models.ScanResult = object
     fake_models.SoftcamProfile = object
@@ -125,6 +126,12 @@ from app.services.oscam_manager import (
     generate_oscam_conf,
     generate_oscam_server,
     parse_oscam_status_xml,
+)
+from app.services.restream_manager import (
+    build_ffmpeg_dvb_hls_cmd,
+    build_ffmpeg_restream_cmd,
+    enrich_srt_url,
+    parse_ffmpeg_bitrate_kbps,
 )
 from app.services.scanner import parse_dvbv5_channel_conf, parse_dvbv5_scan_line
 from app.services.stream_analyzer import parse_ffprobe_output
@@ -768,6 +775,37 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertIn('SYMLINK+="dvb/by-openheadend/adapter8/', udev)
         self.assertIn('KERNEL=="dvb0.frontend1"', udev)
         self.assertIn("ln -sf /dev/dvb/adapter0/demux0 /dev/dvb/adapter0/demux1", udev)
+
+    def test_restream_ffmpeg_srt_hls_builders(self):
+        srt = enrich_srt_url("srt://1.2.3.4:9000?mode=caller", latency_ms=300, passphrase="secretpass")
+        self.assertIn("latency=300000", srt)
+        self.assertIn("passphrase=secretpass", srt)
+
+        cmd = build_ffmpeg_restream_cmd(
+            {
+                "input_protocol": "srt",
+                "input_url": "srt://1.2.3.4:9000?mode=caller",
+                "srt_latency_ms": 250,
+                "output_hls": True,
+                "output_udp_enabled": True,
+                "output_udp_url": "udp://239.200.0.1:10001?pkt_size=1316",
+                "output_srt_enabled": True,
+                "output_srt_url": "srt://0.0.0.0:9001?mode=listener",
+            },
+            hls_dir=Path("/tmp/test_hls"),
+        )
+        self.assertIn("-c", cmd)
+        self.assertIn("copy", cmd)
+        self.assertIn("hls", cmd)
+        self.assertIn("/tmp/test_hls/index.m3u8", cmd)
+        self.assertIn("udp://239.200.0.1:10001?pkt_size=1316", cmd)
+        self.assertIn("srt://0.0.0.0:9001?mode=listener", cmd)
+
+        dvb_cmd = build_ffmpeg_dvb_hls_cmd("http://127.0.0.1:4240/bysid/32", Path("/tmp/dvb_hls"))
+        self.assertIn("http://127.0.0.1:4240/bysid/32", dvb_cmd)
+        self.assertIn("/tmp/dvb_hls/index.m3u8", dvb_cmd)
+
+        self.assertEqual(parse_ffmpeg_bitrate_kbps("frame= 120 fps=30 bitrate=4821.3kbits/s speed=1.0x"), 4821.3)
 
 
 if __name__ == "__main__":

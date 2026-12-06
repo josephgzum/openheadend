@@ -158,7 +158,7 @@ async def proxy_mpegts_stream(
 @router.get("/api/playlist/master.m3u", response_class=PlainTextResponse)
 def get_master_playlist(
     request: Request,
-    mode: str = Query(default="play", pattern="^(play|http|udp)$"),
+    mode: str = Query(default="play", pattern="^(play|http|udp|hls)$"),
     online: bool = Query(default=False),
     ip: Optional[str] = Query(default=None),
     key: Optional[str] = Query(default=None),

@@ -18,11 +18,13 @@ from app.routers import (
     epg_router,
     logs_router,
     multiplexes_router,
+    restream_router,
     scanner_router,
     softcam_router,
     streams_router,
     ws_router,
 )
+from app.services.restream_manager import restream_manager
 from app.services.telemetry import telemetry_manager
 
 
@@ -30,16 +32,29 @@ from app.services.telemetry import telemetry_manager
 async def lifespan(_app: FastAPI):
     init_db()
     db = SessionLocal()
+    auto_restreams = []
     try:
         adapters_router.sync_adapters_with_hardware(db)
         multiplexes_router.sync_existing_multiplexes(db)
+        from app.models import NetworkStream
+
+        auto_restreams = [
+            restream_router._model_to_dict(ns)
+            for ns in db.query(NetworkStream)
+            .filter(NetworkStream.enabled.is_(True), NetworkStream.on_demand.is_(False))
+            .all()
+        ]
     except Exception:
         pass
     finally:
         db.close()
 
     telemetry_manager.start()
+    restream_manager.start_background_reaper()
+    for ns_dict in auto_restreams:
+        await restream_manager.start_stream(ns_dict)
     yield
+    await restream_manager.shutdown_all()
     await telemetry_manager.stop()
 
 
@@ -64,6 +79,7 @@ app.include_router(adapters_router.router)
 app.include_router(multiplexes_router.router)
 app.include_router(scanner_router.router)
 app.include_router(streams_router.router)
+app.include_router(restream_router.router)
 app.include_router(alerts_router.router)
 app.include_router(epg_router.router)
 app.include_router(softcam_router.router)

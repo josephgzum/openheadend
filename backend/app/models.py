@@ -310,3 +310,37 @@ class SoftcamProfile(Base):
     notes: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class NetworkStream(Base):
+    """Pure IP input / Restream channel (HTTP, UDP/RTP, HLS, RTSP, SRT) with HTTP-TS/HLS/UDP/SRT outputs."""
+
+    __tablename__ = "network_streams"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    slug: Mapped[str] = mapped_column(String(96), unique=True, index=True, nullable=False)
+    group_title: Mapped[str] = mapped_column(String(128), default="IP Streams")
+    tvg_logo: Mapped[str] = mapped_column(String(512), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    # Input source
+    input_protocol: Mapped[str] = mapped_column(String(16), default="http", nullable=False)  # http|udp|hls|rtsp|srt
+    input_url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    backup_input_url: Mapped[str] = mapped_column(String(1024), default="")
+    rtsp_transport: Mapped[str] = mapped_column(String(8), default="tcp")  # tcp | udp
+    srt_latency_ms: Mapped[int] = mapped_column(Integer, default=200)
+    srt_passphrase: Mapped[str] = mapped_column(String(128), default="")
+
+    # Output protocols (zero-transcode -c copy)
+    output_http_ts: Mapped[bool] = mapped_column(Boolean, default=True)
+    output_hls: Mapped[bool] = mapped_column(Boolean, default=True)
+    output_udp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    output_udp_url: Mapped[str] = mapped_column(String(512), default="")
+    output_srt_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    output_srt_url: Mapped[str] = mapped_column(String(512), default="")
+
+    include_in_m3u: Mapped[bool] = mapped_column(Boolean, default=True)
+    on_demand: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
