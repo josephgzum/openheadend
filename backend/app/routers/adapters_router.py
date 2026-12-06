@@ -15,6 +15,14 @@ from app.services.dvb_hardware import (
     create_tbs_satellite_symlinks,
     discover_adapters,
 )
+from app.services.dvb_udev import (
+    MODPROBE_CONF_PATH,
+    UDEV_RULES_PATH,
+    apply_dvb_persistence_rules,
+    generate_modprobe_conf,
+    generate_udev_rules,
+    inspect_adapter_hardware_identity,
+)
 from app.services.systemd_manager import control_service, get_service_status
 
 router = APIRouter(prefix="/api/adapters", tags=["adapters"])
@@ -36,6 +44,7 @@ def sync_adapters_with_hardware(db: Session) -> List[Adapter]:
         default_std = "ISDBT" if "ISDBT" in det.supported_standards else (
             det.supported_standards[0] if det.supported_standards else "ISDBT"
         )
+        hw = inspect_adapter_hardware_identity(det.adapter_num)
         if row:
             row.hardware_name = det.hardware_name
             row.frontend0_name = det.frontend0_name
@@ -44,6 +53,18 @@ def sync_adapters_with_hardware(db: Session) -> List[Adapter]:
             row.sat_symlinks_ready = det.sat_symlinks_ready
             row.supported_standards = stds_json
             row.present = True
+            if hw["driver_name"]:
+                row.driver_name = hw["driver_name"]
+            if hw["pci_slot"]:
+                row.pci_slot = hw["pci_slot"]
+            if hw["usb_serial"]:
+                row.usb_serial = hw["usb_serial"]
+            if hw["vendor_device"]:
+                row.vendor_device = hw["vendor_device"]
+            if hw["mac_address"] and not row.mac_address:
+                row.mac_address = hw["mac_address"]
+            if row.pinned_adapter_num is None:
+                row.pinned_adapter_num = det.adapter_num
             if not row.service_instance:
                 row.service_instance = f"tuner{det.adapter_num}"
         else:
@@ -61,6 +82,13 @@ def sync_adapters_with_hardware(db: Session) -> List[Adapter]:
                     supported_standards=stds_json,
                     service_instance=f"tuner{det.adapter_num}",
                     present=True,
+                    driver_name=hw["driver_name"],
+                    pci_slot=hw["pci_slot"],
+                    usb_serial=hw["usb_serial"],
+                    mac_address=hw["mac_address"],
+                    vendor_device=hw["vendor_device"],
+                    pinned_adapter_num=det.adapter_num,
+                    persist_sat_symlinks=det.sat_symlinks_ready,
                 )
             )
     db.commit()
@@ -102,6 +130,13 @@ def _serialize_adapter(adp: Adapter, db: Session) -> AdapterOut:
         busy_pids=list(busy_info.get("pids", [])),
         multiplex_id=mux.id if mux else None,
         multiplex_name=mux.name if mux else None,
+        driver_name=adp.driver_name or "",
+        pci_slot=adp.pci_slot or "",
+        usb_serial=adp.usb_serial or "",
+        mac_address=adp.mac_address or "",
+        vendor_device=adp.vendor_device or "",
+        pinned_adapter_num=adp.pinned_adapter_num,
+        persist_sat_symlinks=bool(adp.persist_sat_symlinks),
     )
 
 
@@ -125,6 +160,37 @@ def detect_adapters(
 ) -> List[AdapterOut]:
     adapters = sync_adapters_with_hardware(db)
     return [_serialize_adapter(a, db) for a in adapters]
+
+
+@router.get("/udev/preview")
+def preview_udev_persistence(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    adapters = db.query(Adapter).order_by(Adapter.adapter_num.asc()).all()
+    return {
+        "udev_path": UDEV_RULES_PATH,
+        "modprobe_path": MODPROBE_CONF_PATH,
+        "udev_rules": generate_udev_rules(adapters),
+        "modprobe_conf": generate_modprobe_conf(adapters),
+    }
+
+
+@router.post("/udev/apply")
+def apply_udev_persistence(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    adapters = db.query(Adapter).order_by(Adapter.adapter_num.asc()).all()
+    ok, msg = apply_dvb_persistence_rules(adapters)
+    if not ok:
+        raise HTTPException(status_code=500, detail=msg)
+    return {
+        "ok": True,
+        "message": msg,
+        "udev_path": UDEV_RULES_PATH,
+        "modprobe_path": MODPROBE_CONF_PATH,
+    }
 
 
 @router.put("/{adapter_num}", response_model=AdapterOut)
@@ -152,6 +218,12 @@ def update_adapter(
                 detail=f"adapter{adapter_num} no dispone de frontend1 (satélite).",
             )
         adp.active_frontend = payload.active_frontend
+    if payload.pinned_adapter_num is not None:
+        adp.pinned_adapter_num = payload.pinned_adapter_num
+    if payload.persist_sat_symlinks is not None:
+        adp.persist_sat_symlinks = payload.persist_sat_symlinks
+    if payload.mac_address is not None:
+        adp.mac_address = payload.mac_address.strip().lower()
 
     db.commit()
     db.refresh(adp)

@@ -103,6 +103,7 @@ if "app.database" not in sys.modules:
 from app.schemas import AlertSettings, HttpPlaySecuritySettings
 from app.services.alerts import AlertManager
 from app.services.dvb_hardware import parse_dvb_fe_tool_output, parse_mumudvb_list_output
+from app.services.dvb_udev import generate_modprobe_conf, generate_udev_rules
 from app.services.epg_extractor import (
     bcd_duration_to_seconds,
     decode_dvb_text,
@@ -723,6 +724,50 @@ class TestOpenHeadendParsers(unittest.TestCase):
         self.assertEqual(parsed["newcamd_main"]["ecm_nok"], 2)
         self.assertTrue(parsed["biss_feeds"]["connected"])
         self.assertEqual(parsed["biss_feeds"]["current_caid"], "2600")
+
+    def test_dvb_udev_and_modprobe_persistence(self):
+        adapters = [
+            {
+                "adapter_num": 0,
+                "pinned_adapter_num": 0,
+                "alias": "TBS6508 Tuner 0",
+                "driver_name": "tbsecp3",
+                "pci_slot": "0000:03:00.0",
+                "mac_address": "00:22:ab:90:12:00",
+                "has_frontend1": True,
+                "persist_sat_symlinks": True,
+            },
+            {
+                "adapter_num": 1,
+                "pinned_adapter_num": 1,
+                "alias": "TBS6508 Tuner 1",
+                "driver_name": "tbsecp3",
+                "pci_slot": "0000:03:00.0",
+                "mac_address": "",
+                "has_frontend1": True,
+                "persist_sat_symlinks": False,
+            },
+            {
+                "adapter_num": 2,
+                "pinned_adapter_num": 8,
+                "alias": "USB Backup",
+                "driver_name": "dvb_usb_dvbsky",
+                "usb_serial": "SN-998877",
+                "has_frontend1": False,
+                "persist_sat_symlinks": False,
+            },
+        ]
+        modprobe = generate_modprobe_conf(adapters)
+        self.assertIn("options tbsecp3 adapter_nr=0,1", modprobe)
+        self.assertIn("options dvb_usb_dvbsky adapter_nr=8", modprobe)
+
+        udev = generate_udev_rules(adapters)
+        self.assertIn('KERNELS=="0000:03:00.0"', udev)
+        self.assertIn('SYMLINK+="dvb/by-mac/0022ab901200/', udev)
+        self.assertIn('ATTRS{serial}=="SN-998877"', udev)
+        self.assertIn('SYMLINK+="dvb/by-openheadend/adapter8/', udev)
+        self.assertIn('KERNEL=="dvb0.frontend1"', udev)
+        self.assertIn("ln -sf /dev/dvb/adapter0/demux0 /dev/dvb/adapter0/demux1", udev)
 
 
 if __name__ == "__main__":

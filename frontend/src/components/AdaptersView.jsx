@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Code2,
   Cpu,
   Link2,
+  Lock,
   Play,
   Power,
   RefreshCw,
@@ -10,6 +12,7 @@ import {
   Save,
   Square,
   AlertTriangle,
+  X,
 } from 'lucide-react';
 import { api } from '../api/client.js';
 import StatusLed from './StatusLed.jsx';
@@ -22,6 +25,8 @@ export default function AdaptersView({ onNotify }) {
   const [detecting, setDetecting] = useState(false);
   const [edits, setEdits] = useState({});
   const [busyAction, setBusyAction] = useState('');
+  const [udevModal, setUdevModal] = useState(null);
+  const [applyingUdev, setApplyingUdev] = useState(false);
 
   const loadAdapters = async (refresh = false) => {
     try {
@@ -33,6 +38,9 @@ export default function AdaptersView({ onNotify }) {
           alias: a.alias,
           active_standard: a.active_standard,
           active_frontend: a.active_frontend,
+          pinned_adapter_num: a.pinned_adapter_num ?? a.adapter_num,
+          persist_sat_symlinks: Boolean(a.persist_sat_symlinks),
+          mac_address: a.mac_address || '',
         };
       });
       setEdits(nextEdits);
@@ -58,6 +66,9 @@ export default function AdaptersView({ onNotify }) {
           alias: a.alias,
           active_standard: a.active_standard,
           active_frontend: a.active_frontend,
+          pinned_adapter_num: a.pinned_adapter_num ?? a.adapter_num,
+          persist_sat_symlinks: Boolean(a.persist_sat_symlinks),
+          mac_address: a.mac_address || '',
         };
       });
       setEdits(nextEdits);
@@ -69,10 +80,39 @@ export default function AdaptersView({ onNotify }) {
     }
   };
 
+  const handlePreviewUdev = async () => {
+    try {
+      const data = await api.previewUdevRules();
+      setUdevModal(data);
+    } catch (err) {
+      onNotify?.(err.message || 'Error generando vista previa udev', 'error');
+    }
+  };
+
+  const handleApplyUdev = async () => {
+    setApplyingUdev(true);
+    try {
+      const res = await api.applyUdevRules();
+      onNotify?.(res.message || 'Reglas udev y modprobe aplicadas correctamente.');
+      setUdevModal(null);
+    } catch (err) {
+      onNotify?.(err.message || 'Error aplicando reglas udev', 'error');
+    } finally {
+      setApplyingUdev(false);
+    }
+  };
+
   const handleSave = async (adapterNum) => {
     setBusyAction(`save-${adapterNum}`);
     try {
-      await api.updateAdapter(adapterNum, edits[adapterNum]);
+      const curr = edits[adapterNum] || {};
+      await api.updateAdapter(adapterNum, {
+        ...curr,
+        pinned_adapter_num:
+          curr.pinned_adapter_num !== '' && curr.pinned_adapter_num !== undefined
+            ? Number(curr.pinned_adapter_num)
+            : adapterNum,
+      });
       onNotify?.(`Configuración de adapter${adapterNum} guardada.`);
       await loadAdapters(false);
     } catch (err) {
@@ -134,10 +174,19 @@ export default function AdaptersView({ onNotify }) {
             <code className="text-sky-300">dvb-fe-tool</code> (TBS6508 Octa Tuner compatible).
           </p>
         </div>
-        <button onClick={handleDetect} disabled={detecting} className="noc-btn-primary">
-          <RefreshCw className={`h-3.5 w-3.5 ${detecting ? 'animate-spin' : ''}`} />
-          {detecting ? 'Escaneando bus DVB...' : 'Redetectar Hardware'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button onClick={handlePreviewUdev} className="noc-btn-secondary">
+            <Code2 className="h-3.5 w-3.5" /> Ver Reglas udev
+          </button>
+          <button onClick={handleApplyUdev} disabled={applyingUdev} className="noc-btn-secondary border-emerald-500/30 text-emerald-300">
+            <Lock className="h-3.5 w-3.5" />
+            {applyingUdev ? 'Aplicando...' : 'Aplicar Anclaje udev'}
+          </button>
+          <button onClick={handleDetect} disabled={detecting} className="noc-btn-primary">
+            <RefreshCw className={`h-3.5 w-3.5 ${detecting ? 'animate-spin' : ''}`} />
+            {detecting ? 'Escaneando bus DVB...' : 'Redetectar Hardware'}
+          </button>
+        </div>
       </div>
 
       {loading ? (
@@ -218,6 +267,28 @@ export default function AdaptersView({ onNotify }) {
                     ))}
                   </div>
 
+                  {/* Persistent Hardware Identity (sysfs PCI / USB / Driver / MAC) */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded border border-[#1a2436] bg-[#090e18] px-2.5 py-1.5 font-mono text-[10px] text-slate-400">
+                    <span>
+                      Driver: <strong className="text-sky-300">{adp.driver_name || 'desconocido'}</strong>
+                    </span>
+                    {adp.pci_slot && (
+                      <span>
+                        • PCI: <strong className="text-slate-200">{adp.pci_slot}</strong>
+                      </span>
+                    )}
+                    {adp.usb_serial && (
+                      <span>
+                        • USB: <strong className="text-slate-200">{adp.usb_serial}</strong>
+                      </span>
+                    )}
+                    {adp.vendor_device && (
+                      <span>
+                        • ID: <strong className="text-slate-300">{adp.vendor_device}</strong>
+                      </span>
+                    )}
+                  </div>
+
                   {/* Form Controls */}
                   <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="sm:col-span-2">
@@ -252,6 +323,37 @@ export default function AdaptersView({ onNotify }) {
                     </div>
                   </div>
 
+                  {/* Persistent Pinning Controls */}
+                  <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[10px] font-medium text-slate-400">
+                        Anclar como adapter#
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={63}
+                        value={form.pinned_adapter_num ?? adp.adapter_num}
+                        onChange={(e) =>
+                          updateField(adp.adapter_num, 'pinned_adapter_num', e.target.value)
+                        }
+                        className="noc-input font-mono text-xs"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[10px] font-medium text-slate-400">
+                        MAC Física (opcional para /dev/dvb/by-mac)
+                      </label>
+                      <input
+                        type="text"
+                        value={form.mac_address || ''}
+                        onChange={(e) => updateField(adp.adapter_num, 'mac_address', e.target.value)}
+                        placeholder="00:22:ab:90:12:34"
+                        className="noc-input font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+
                   {/* TBS Satellite Frontend1 Symlink Helper */}
                   {adp.has_frontend1 && (
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#24324a] bg-[#0c1220] px-3 py-2 text-xs">
@@ -274,14 +376,26 @@ export default function AdaptersView({ onNotify }) {
                           </p>
                         </div>
                       </div>
-                      <button
-                        onClick={() => handleSatSymlinks(adp.adapter_num)}
-                        disabled={busyAction === `sym-${adp.adapter_num}`}
-                        className="noc-btn-secondary text-[11px]"
-                      >
-                        <Link2 className="h-3.5 w-3.5 text-cyan-400" />
-                        {adp.sat_symlinks_ready ? 'Recrear Enlaces' : 'Crear Enlaces 1-Click'}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="flex items-center gap-1.5 font-mono text-[10px] text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(form.persist_sat_symlinks)}
+                            onChange={(e) =>
+                              updateField(adp.adapter_num, 'persist_sat_symlinks', e.target.checked)
+                            }
+                          />
+                          Auto al boot (udev)
+                        </label>
+                        <button
+                          onClick={() => handleSatSymlinks(adp.adapter_num)}
+                          disabled={busyAction === `sym-${adp.adapter_num}`}
+                          className="noc-btn-secondary text-[11px]"
+                        >
+                          <Link2 className="h-3.5 w-3.5 text-cyan-400" />
+                          {adp.sat_symlinks_ready ? 'Recrear Enlaces' : 'Crear Enlaces 1-Click'}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -339,6 +453,45 @@ export default function AdaptersView({ onNotify }) {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* udev & modprobe.d Persistence Preview Modal */}
+      {udevModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[#24324a] bg-[#111827] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#1f2a3d] bg-[#0e1420] px-5 py-3">
+              <h3 className="text-sm font-bold text-white">
+                Anclaje Permanente de Adaptadores DVB (udev + modprobe.d)
+              </h3>
+              <button onClick={() => setUdevModal(null)} className="text-slate-400 hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-4 overflow-y-auto p-5 font-mono text-[11px]">
+              <div>
+                <div className="mb-1 font-bold text-emerald-300">{udevModal.modprobe_path}</div>
+                <pre className="overflow-auto rounded border border-[#1f2a3d] bg-[#070a10] p-3 text-emerald-300">
+                  {udevModal.modprobe_conf}
+                </pre>
+              </div>
+              <div>
+                <div className="mb-1 font-bold text-sky-300">{udevModal.udev_path}</div>
+                <pre className="overflow-auto rounded border border-[#1f2a3d] bg-[#070a10] p-3 text-slate-300">
+                  {udevModal.udev_rules}
+                </pre>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#1f2a3d] bg-[#0e1420] px-5 py-3">
+              <button onClick={() => setUdevModal(null)} className="noc-btn-secondary">
+                Cerrar
+              </button>
+              <button onClick={handleApplyUdev} disabled={applyingUdev} className="noc-btn-primary">
+                <Lock className="h-3.5 w-3.5" />
+                {applyingUdev ? 'Aplicando...' : 'Escribir Archivos y Recargar udev'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

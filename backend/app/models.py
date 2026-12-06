@@ -51,6 +51,14 @@ class Adapter(Base):
     service_instance: Mapped[str] = mapped_column(String(64), default="")  # e.g. tuner0
     enabled_on_boot: Mapped[bool] = mapped_column(Boolean, default=False)
     present: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Persistent hardware identity & udev/modprobe pinning
+    driver_name: Mapped[str] = mapped_column(String(64), default="")
+    pci_slot: Mapped[str] = mapped_column(String(64), default="")
+    usb_serial: Mapped[str] = mapped_column(String(128), default="")
+    mac_address: Mapped[str] = mapped_column(String(32), default="")
+    vendor_device: Mapped[str] = mapped_column(String(32), default="")
+    pinned_adapter_num: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    persist_sat_symlinks: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
     multiplexes: Mapped[list["Multiplex"]] = relationship(

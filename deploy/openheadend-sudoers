@@ -24,6 +24,9 @@ Cmnd_Alias OPENHEADEND_CONFIGS = \
     /bin/mkdir -p /etc/mumudvb/configs, \
     /usr/bin/tee /etc/mumudvb/configs/*.conf, \
     /bin/mkdir -p /etc/openheadend/oscam, \
-    /usr/bin/tee /etc/openheadend/oscam/*
+    /usr/bin/tee /etc/openheadend/oscam/*, \
+    /usr/bin/tee /etc/udev/rules.d/99-openheadend-dvb.rules, \
+    /usr/bin/tee /etc/modprobe.d/openheadend-dvb.conf, \
+    /bin/udevadm control --reload-rules
 
 openheadend ALL=(root) NOPASSWD: OPENHEADEND_SYSTEMCTL, OPENHEADEND_DVB_SYMLINKS, OPENHEADEND_FUSER, OPENHEADEND_CONFIGS

@@ -61,6 +61,13 @@ def _run_sqlite_migrations() -> None:
     if not settings.DATABASE_URL.startswith("sqlite"):
         return
     migrations = [
+        ("adapters", "driver_name", "VARCHAR(64) NOT NULL DEFAULT ''"),
+        ("adapters", "pci_slot", "VARCHAR(64) NOT NULL DEFAULT ''"),
+        ("adapters", "usb_serial", "VARCHAR(128) NOT NULL DEFAULT ''"),
+        ("adapters", "mac_address", "VARCHAR(32) NOT NULL DEFAULT ''"),
+        ("adapters", "vendor_device", "VARCHAR(32) NOT NULL DEFAULT ''"),
+        ("adapters", "pinned_adapter_num", "INTEGER"),
+        ("adapters", "persist_sat_symlinks", "BOOLEAN NOT NULL DEFAULT 0"),
         ("multiplexes", "dvr_buffer_size", "INTEGER NOT NULL DEFAULT 4096"),
         ("multiplexes", "timeout_no_diff", "INTEGER NOT NULL DEFAULT 60"),
         ("multiplexes", "sap", "BOOLEAN NOT NULL DEFAULT 0"),

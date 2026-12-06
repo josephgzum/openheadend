@@ -47,6 +47,9 @@ class AdapterUpdateRequest(BaseModel):
     alias: Optional[str] = Field(default=None, max_length=128)
     active_frontend: Optional[int] = Field(default=None, ge=0, le=1)
     active_standard: Optional[str] = Field(default=None, max_length=32)
+    pinned_adapter_num: Optional[int] = Field(default=None, ge=0, le=63)
+    persist_sat_symlinks: Optional[bool] = None
+    mac_address: Optional[str] = Field(default=None, max_length=32)
 
 
 class AdapterServiceActionRequest(BaseModel):
@@ -73,6 +76,13 @@ class AdapterOut(BaseModel):
     busy_pids: List[int] = Field(default_factory=list)
     multiplex_id: Optional[int] = None
     multiplex_name: Optional[str] = None
+    driver_name: str = ""
+    pci_slot: str = ""
+    usb_serial: str = ""
+    mac_address: str = ""
+    vendor_device: str = ""
+    pinned_adapter_num: Optional[int] = None
+    persist_sat_symlinks: bool = False
 
 
 # --- Multiplexes ---

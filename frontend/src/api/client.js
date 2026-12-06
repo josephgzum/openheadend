@@ -120,6 +120,8 @@ export const api = {
   // Adapters
   listAdapters: (refresh = false) => apiRequest(`/api/adapters?refresh=${refresh}`),
   detectAdapters: () => apiRequest('/api/adapters/detect', { method: 'POST' }),
+  previewUdevRules: () => apiRequest('/api/adapters/udev/preview'),
+  applyUdevRules: () => apiRequest('/api/adapters/udev/apply', { method: 'POST' }),
   updateAdapter: (adapterNum, payload) =>
     apiRequest(`/api/adapters/${adapterNum}`, {
       method: 'PUT',
